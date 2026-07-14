@@ -4,11 +4,12 @@
 #ifndef INCLUDED_BENCHMARKS_UTILS
 #define INCLUDED_BENCHMARKS_UTILS
 
-#include <sys/mman.h> // mmamp/munmap
-#include <unistd.h>   // sysconf
+#include <sys/mman.h> // mmap/munmap
 
 #include <cassert>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
@@ -16,12 +17,14 @@
 #include <mdspan>
 #endif
 #include <limits>
+#include <new>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include <fmt/core.h>
 #include <nanobench.h>
-#if defined(LAYOUT_TILED_ENABLE_OPENMP)
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #include <omp.h>
 #endif
 
@@ -39,20 +42,33 @@ concept IsLayoutLeft = std::is_same_v<typename MdSpan::layout_type, std::layout_
 
 /// A heap-allocated, contiguous memory slice.
 ///
-/// The underlying memory allocation is backed by `mmap` and is left uninitialized to allow leveraging
-/// "first-touch" policy in parallel execution contexts.
+/// The underlying memory allocation is backed by anonymous private `mmap` and left untouched
+/// to allow leveraging the OS "first-touch" NUMA policy in parallel execution contexts.
 template <class T>
 struct MemorySlice {
-  /// Constructs a new slice of size `len * sizeof(T)` bytes.
+  static_assert(std::is_trivially_destructible_v<T>, "MemorySlice requires trivially destructible element types");
+
+  /// Constructs a new slice of `len` elements (`len * sizeof(T)` bytes).
   explicit MemorySlice(size_t len) : len_(len * sizeof(T)) {
-    // Allocate a page-aligned block of `len` bytes w/ read-write privileges & shared, anonymous mapping.
-    ptr_ = static_cast<T*>(mmap(nullptr, len_, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0));
-    assert(MAP_FAILED != ptr_);
+    if (0 == len_) {
+      return;
+    }
+    if (len > (std::numeric_limits<size_t>::max)() / sizeof(T)) {
+      throw std::bad_alloc();
+    }
+    void* mapped = mmap(nullptr, len_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (MAP_FAILED == mapped) {
+      len_ = 0;
+      throw std::bad_alloc();
+    }
+    ptr_ = static_cast<T*>(mapped);
   }
 
   ~MemorySlice() {
-    [[maybe_unused]] int _ret = munmap(static_cast<void*>(ptr_), len_);
-    assert(0 == _ret);
+    if (nullptr != ptr_ && 0 < len_) {
+      [[maybe_unused]] const int ret = munmap(static_cast<void*>(ptr_), len_);
+      assert(0 == ret);
+    }
   }
 
   // Prevent deep copies.
@@ -60,21 +76,33 @@ struct MemorySlice {
   auto operator=(const MemorySlice& rhs) -> MemorySlice& = delete;
 
   // Allow moves.
-  MemorySlice(MemorySlice&& rhs) noexcept : ptr_(rhs.ptr_), len_(rhs.len_) {
-    rhs.ptr_ = nullptr;
-  }
+  MemorySlice(MemorySlice&& rhs) noexcept : ptr_(std::exchange(rhs.ptr_, nullptr)), len_(std::exchange(rhs.len_, 0)) {}
+
   auto operator=(MemorySlice&& rhs) noexcept -> MemorySlice& {
-    [[maybe_unused]] int _ret = munmap(static_cast<void*>(ptr_), len_);
-    assert(0 == _ret);
-    ptr_     = rhs.ptr_;
-    len_     = rhs.len_;
-    rhs.ptr_ = nullptr;
+    if (this == &rhs) {
+      return *this;
+    }
+    if (nullptr != ptr_ && 0 < len_) {
+      [[maybe_unused]] const int ret = munmap(static_cast<void*>(ptr_), len_);
+      assert(0 == ret);
+    }
+    ptr_ = std::exchange(rhs.ptr_, nullptr);
+    len_ = std::exchange(rhs.len_, 0);
     return *this;
   }
 
   /// Returns a raw pointer to the underlying allocation.
-  [[nodiscard]] auto get() -> T* {
+  [[nodiscard]] auto get() noexcept -> T* {
     return ptr_;
+  }
+
+  [[nodiscard]] auto get() const noexcept -> const T* {
+    return ptr_;
+  }
+
+  /// Returns the number of elements in the slice.
+  [[nodiscard]] auto size() const noexcept -> size_t {
+    return len_ / sizeof(T);
   }
 
 private:
@@ -102,21 +130,22 @@ template <class MdSpan>
 [[nodiscard]] auto l2_norm(MdSpan m) -> double {
   const auto ptr = m.data_handle();
   double sum     = 0.0;
-#if defined(LAYOUT_TILED_ENABLE_OPENMP)
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #pragma omp parallel for reduction(+ : sum)
 #endif
   for (size_t e = 0; e < m.size(); ++e) {
-    sum += ptr[e];
+    const auto val = static_cast<double>(ptr[e]);
+    sum += val * val;
   }
   return std::sqrt(sum);
 }
 
-/// Fills an `mdspan` with zeroes.
+/// Fills an `mdspan` with zeroes using parallel first-touch when OpenMP is enabled.
 template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type>
 auto fill_zeroes(MdSpan m) -> void {
   auto ptr = m.data_handle();
-#if defined(LAYOUT_TILED_ENABLE_OPENMP)
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t e = 0; e < m.size(); ++e) {
@@ -124,7 +153,7 @@ auto fill_zeroes(MdSpan m) -> void {
   }
 }
 
-/// Fills a 2D `mdspan` of `double`-typed elements with values of an other `mdspan` of identical extents.
+/// Fills a 2D `mdspan` with values copied from another `mdspan` of identical extents.
 template <class MdSpanSrc, class MdSpanDst>
   requires IsMdSpan2D<MdSpanSrc> && IsMdSpan2D<MdSpanDst> && std::is_floating_point_v<typename MdSpanSrc::value_type>
            && std::is_floating_point_v<typename MdSpanDst::value_type>
@@ -132,7 +161,7 @@ auto fill_2d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
   assert(src.extent(0) == dst.extent(0));
   assert(src.extent(1) == dst.extent(1));
 
-#if defined(LAYOUT_TILED_ENABLE_OPENMP)
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < dst.extent(0); ++i) {
@@ -142,7 +171,7 @@ auto fill_2d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
   }
 }
 
-/// Fills a 3D `mdspan` of `double`-typed elements with values of an other `mdspan` of identical extents.
+/// Fills a 3D `mdspan` with values copied from another `mdspan` of identical extents.
 template <class MdSpanSrc, class MdSpanDst>
   requires IsMdSpan3D<MdSpanSrc> && IsMdSpan3D<MdSpanDst> && std::is_floating_point_v<typename MdSpanSrc::value_type>
            && std::is_floating_point_v<typename MdSpanDst::value_type>
@@ -163,31 +192,36 @@ auto fill_3d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
   }
 }
 
-/// Fills a 2D `mdspan` of `double`-typed elements with random values of uniform distribution in range [0, 1).
+/// Fills a 2D `mdspan` with deterministic uniform random values in [0, 1) using parallel first-touch.
 template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type> && (2 == MdSpan::rank())
 auto fill_2d_uniform01(MdSpan m, ankerl::nanobench::Rng& rng) -> void {
-#if defined(LAYOUT_TILED_ENABLE_OPENMP)
-#pragma omp parallel for collapse(2) schedule(static)
+  const std::uint64_t base_seed = rng();
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp parallel for schedule(static)
 #endif
   for (size_t i = 0; i < m.extent(0); ++i) {
+    ankerl::nanobench::Rng row_rng(base_seed ^ (static_cast<std::uint64_t>(i) * 0x9e3779b97f4a7c15ULL));
     for (size_t j = 0; j < m.extent(1); ++j) {
-      m[i, j] = rng.uniform01();
+      m[i, j] = row_rng.uniform01();
     }
   }
 }
 
-/// Fills a 3D `mdspan` of `double`-typed elements with random values of uniform distribution in range [0, 1).
+/// Fills a 3D `mdspan` with deterministic uniform random values in [0, 1) using parallel first-touch.
 template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type> && (3 == MdSpan::rank())
 auto fill_3d_uniform01(MdSpan m, ankerl::nanobench::Rng& rng) -> void {
-#if defined(LAYOUT_TILED_ENABLE_OPENMP)
-#pragma omp parallel for collapse(3) schedule(static)
+  const std::uint64_t base_seed = rng();
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < m.extent(0); ++i) {
     for (size_t j = 0; j < m.extent(1); ++j) {
+      const auto slice_id = static_cast<std::uint64_t>(i * m.extent(1) + j);
+      ankerl::nanobench::Rng slice_rng(base_seed ^ (slice_id * 0x9e3779b97f4a7c15ULL));
       for (size_t k = 0; k < m.extent(2); ++k) {
-        m[i, j, k] = rng.uniform01();
+        m[i, j, k] = slice_rng.uniform01();
       }
     }
   }
