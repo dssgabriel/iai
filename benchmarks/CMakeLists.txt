@@ -45,7 +45,6 @@ foreach(bench ${ALL_BENCHMARKS})
     layout_tiled.benchmarks.${bench}
     PRIVATE
       layout_tiled::layout_tiled
-      mdspan::mdspan
       fmt::fmt
       nanobench
   )

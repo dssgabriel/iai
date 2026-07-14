@@ -3,7 +3,11 @@
 
 #include <array>
 #include <cstddef> // size_t
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
+#else
+#include <mdspan>
+#endif
 
 #include <fmt/core.h>
 #include <layout_tiled/layout_ltr.hpp>

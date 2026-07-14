@@ -32,7 +32,6 @@ foreach(example ${ALL_EXAMPLES})
     layout_tiled.examples.${example}
     PRIVATE
       layout_tiled::layout_tiled
-      mdspan::mdspan
       fmt::fmt
   )
 endforeach()

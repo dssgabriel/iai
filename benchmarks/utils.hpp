@@ -10,7 +10,11 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdlib>
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
+#else
+#include <mdspan>
+#endif
 #include <limits>
 #include <string_view>
 #include <type_traits>

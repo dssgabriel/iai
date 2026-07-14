@@ -10,7 +10,11 @@
 #include <limits>
 #include <utility>
 
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
+#else
+#include <mdspan>
+#endif
 
 #include "detail/common.hpp"
 #include "detail/macros.hpp"
