@@ -153,6 +153,22 @@ auto fill_zeroes(MdSpan m) -> void {
   }
 }
 
+/// Fills a 1D `mdspan` with values copied from another `mdspan` of identical extents.
+template <class MdSpanSrc, class MdSpanDst>
+  requires (1 == MdSpanSrc::rank()) && (1 == MdSpanDst::rank())
+           && std::is_floating_point_v<typename MdSpanSrc::value_type>
+           && std::is_floating_point_v<typename MdSpanDst::value_type>
+auto fill_1d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
+  assert(src.extent(0) == dst.extent(0));
+
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (size_t i = 0; i < dst.extent(0); ++i) {
+    dst[i] = src[i];
+  }
+}
+
 /// Fills a 2D `mdspan` with values copied from another `mdspan` of identical extents.
 template <class MdSpanSrc, class MdSpanDst>
   requires IsMdSpan2D<MdSpanSrc> && IsMdSpan2D<MdSpanDst> && std::is_floating_point_v<typename MdSpanSrc::value_type>
@@ -192,6 +208,20 @@ auto fill_3d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
   }
 }
 
+/// Fills a 1D `mdspan` with deterministic uniform random values in [0, 1) using parallel first-touch.
+template <class MdSpan>
+  requires std::is_floating_point_v<typename MdSpan::value_type> && (1 == MdSpan::rank())
+auto fill_1d_uniform01(MdSpan m, ankerl::nanobench::Rng& rng) -> void {
+  const std::uint64_t base_seed = rng();
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (size_t i = 0; i < m.extent(0); ++i) {
+    ankerl::nanobench::Rng elem_rng(base_seed ^ (static_cast<std::uint64_t>(i) * 0x9e3779b97f4a7c15ULL));
+    m[i] = elem_rng.uniform01();
+  }
+}
+
 /// Fills a 2D `mdspan` with deterministic uniform random values in [0, 1) using parallel first-touch.
 template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type> && (2 == MdSpan::rank())
@@ -218,7 +248,8 @@ auto fill_3d_uniform01(MdSpan m, ankerl::nanobench::Rng& rng) -> void {
 #endif
   for (size_t i = 0; i < m.extent(0); ++i) {
     for (size_t j = 0; j < m.extent(1); ++j) {
-      const auto slice_id = static_cast<std::uint64_t>(i * m.extent(1) + j);
+      const auto slice_id
+        = static_cast<std::uint64_t>(i) * static_cast<std::uint64_t>(m.extent(1)) + static_cast<std::uint64_t>(j);
       ankerl::nanobench::Rng slice_rng(base_seed ^ (slice_id * 0x9e3779b97f4a7c15ULL));
       for (size_t k = 0; k < m.extent(2); ++k) {
         m[i, j, k] = slice_rng.uniform01();
