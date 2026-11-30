@@ -66,6 +66,8 @@ set(
   iai
   iai_reduce
   iai_stencil
+  iai_stencil_microtile
+  iai_stencil_plan
   iai_tuning
 )
 
@@ -103,6 +105,11 @@ foreach(test ${ALL_TESTS})
   )
   if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN)
     target_link_libraries(layout_tiled.tests.${test} PRIVATE mdspan::mdspan)
+  endif()
+
+  if(test MATCHES "^iai_stencil" AND LAYOUT_TILED_BENCH_ENABLE_OMP)
+    find_package(OpenMP REQUIRED)
+    target_link_libraries(layout_tiled.tests.${test} PRIVATE OpenMP::OpenMP_CXX)
   endif()
 
   gtest_discover_tests(layout_tiled.tests.${test})

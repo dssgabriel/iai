@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: Apache-2.0
+#define IAI_EXPERIMENT_ENABLE_FOLDED_STENCIL 1 // NOLINT(cppcoreguidelines-macro-usage)
+#include <algorithm>
+#include <array>
+#include <atomic>
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
+#include <experimental/mdspan>
+#else
+#include <mdspan>
+#endif
+#include <gtest/gtest.h>
+#include <iai/stencil.hpp>
+#include <vector>
+
+// Deliberately ragged relative to both the admitted interior and physical tiles.
+namespace iai::detail {
+template <>
+struct stencil_microtile_policy<2> {
+  static constexpr int mode = 2;
+  static constexpr std::array<std::size_t, 2> shape{2, 4};
+  static constexpr std::size_t budget = 1024UL * 1024UL;
+};
+template <>
+struct stencil_experiment_policy<2> {
+  static constexpr std::array<std::size_t, 2> work_shape{7, 11};
+  static constexpr int work_left            = 1;
+  static constexpr int inner_left           = 0;
+  static constexpr bool ordinary_access     = false;
+  static constexpr std::size_t packet_bytes = 16;
+};
+} // namespace iai::detail
+namespace {
+using extents         = std::dextents<std::size_t, 2>;
+constexpr auto points = iai::neighborhood<0, 1>(
+  iai::offsets<iai::offset<-2, 1>, iai::offset<0, 0>, iai::offset<0, 0>, iai::offset<1, -3>>
+);
+
+struct counting_accessor {
+  using offset_policy    = std::default_accessor<int>;
+  using element_type     = int;
+  using reference        = int&;
+  using data_handle_type = int*;
+  std::atomic<unsigned>* calls{}; // NOLINT(misc-non-private-member-variables-in-classes)
+  [[nodiscard]] auto access(data_handle_type handle, std::size_t index) const -> reference {
+    calls[index].fetch_add(1, std::memory_order_relaxed);
+    return handle[index];
+  }
+  [[nodiscard]] auto offset(int* handle, std::size_t index) const -> int* {
+    return handle + index;
+  }
+};
+
+template <class InputLayout, class OutputLayout, class Points>
+void check_matched_grid(const Points& description) {
+  constexpr std::size_t m = 24, n = 40;
+  typename InputLayout::template mapping<extents> in_map(extents(m, n));
+  typename OutputLayout::template mapping<extents> out_map(extents(m, n));
+  std::vector<int> input_storage(in_map.required_span_size(), -81);
+  std::vector<int> output_storage(out_map.required_span_size(), -91);
+  std::vector<std::atomic<unsigned>> calls(output_storage.size());
+  std::mdspan<int, extents, InputLayout> input(input_storage.data(), in_map);
+  std::mdspan<int, extents, OutputLayout, counting_accessor> output(
+    output_storage.data(),
+    out_map,
+    counting_accessor{calls.data()}
+  );
+  for (std::size_t i = 0; i < m; ++i) {
+    for (std::size_t j = 0; j < n; ++j) {
+      input[i, j] = static_cast<int>((i * 7 + j * 3) % 19) - 9;
+    }
+  }
+  const iai::detail::stencil_box<2> interior{{2, 3}, {m - 1, n - 1}};
+  const auto plan = iai::detail::inspect_stencil_work_plan<false>(output, input, description, interior, 4);
+  EXPECT_EQ(plan.shape, (std::array<std::size_t, 2>{7, 11}));
+  EXPECT_EQ(plan.first, (std::array<std::size_t, 2>{0, 0}));
+  EXPECT_EQ(plan.counts, (std::array<std::size_t, 2>{4, 4}));
+  EXPECT_EQ(plan.origin, (std::array<std::size_t, 2>{0, 0}));
+  EXPECT_EQ(plan.work_count, 16);
+  EXPECT_TRUE(plan.zero_aligned);
+  EXPECT_TRUE(plan.left);
+  iai::stencil<0, 1>(output, input, description, [](int& result, auto values) -> auto {
+    for (std::size_t p = 0; p < values.size(); ++p) {
+      result += values[p] * values[p] + static_cast<int>(p) * values[p];
+    }
+  });
+  std::vector<unsigned> expected_calls(output_storage.size());
+  for (std::size_t i = 0; i < m; ++i) {
+    for (std::size_t j = 0; j < n; ++j) {
+      int expected  = 0;
+      bool admitted = true;
+      for (std::size_t p = 0; p < Points::size; ++p) {
+        const auto x = static_cast<std::ptrdiff_t>(i) + description[p][0];
+        const auto y = static_cast<std::ptrdiff_t>(j) + description[p][1];
+        if (x < 0 || y < 0 || x >= static_cast<std::ptrdiff_t>(m) || y >= static_cast<std::ptrdiff_t>(n)) {
+          admitted = false;
+          break;
+        }
+        const auto value = input[static_cast<std::size_t>(x), static_cast<std::size_t>(y)];
+        expected += value * value + static_cast<int>(p) * value;
+      }
+      const auto index = out_map(i, j);
+      EXPECT_EQ(output_storage[index], admitted ? expected : -91);
+      expected_calls[index] = admitted;
+    }
+  }
+  for (std::size_t index = 0; index < calls.size(); ++index) {
+    EXPECT_EQ(calls[index].load(), expected_calls[index]);
+  }
+}
+TEST(iai_stencil_plan, matched_ragged_partitions_preserve_values_and_exactly_once_stores) {
+  const auto check = [](const auto& description) -> auto {
+    check_matched_grid<std::layout_right, std::layout_right>(description);
+    check_matched_grid<layout_tiled::layout_rtr<3, 5>, layout_tiled::layout_ltl<3, 5>>(description);
+    check_matched_grid<std::layout_left, layout_tiled::layout_ltr<3, 5>>(description);
+    check_matched_grid<layout_tiled::layout_rtl<3, 5>, std::layout_right>(description);
+  };
+  check(points);
+  check(iai::neighborhood<0, 1>({{-2, 1}, {0, 0}, {0, 0}, {1, -3}}));
+}
+TEST(iai_stencil_plan, empty_interior_has_no_work) {
+  std::array<int, 16> storage{};
+  std::mdspan<int, extents> view(storage.data(), 4, 4);
+  const iai::detail::stencil_box<2> empty{{2, 3}, {2, 4}};
+  const auto plan = iai::detail::inspect_stencil_work_plan<false>(view, view, points, empty, 4);
+  EXPECT_EQ(plan.work_count, 0);
+}
+TEST(iai_stencil_plan, static_summary_reports_structural_bounds) {
+  using view             = std::mdspan<double, std::dextents<std::size_t, 3>, layout_tiled::layout_rtr<32, 32, 32>>;
+  constexpr auto p       = iai::neighborhood<0, 1, 2>(iai::offsets<
+                                                      iai::offset<-1, 0, 0>,
+                                                      iai::offset<0, -1, 0>,
+                                                      iai::offset<0, 0, -1>,
+                                                      iai::offset<0, 0, 0>,
+                                                      iai::offset<0, 0, 1>,
+                                                      iai::offset<0, 1, 0>,
+                                                      iai::offset<1, 0, 0>>);
+  constexpr auto summary = iai::detail::inspect_stencil_address_plan<false, true, view, view, decltype(p)>();
+  static_assert(summary.points == 7 && summary.source_groups == 7 && summary.cacheable);
+  static_assert(summary.point_origins == 7 && summary.source_bindings == 7);
+  static_assert(summary.tile_outputs == 32UL * 32UL * 32UL && summary.fully_local_outputs == 30UL * 30UL * 30UL);
+  static_assert(summary.cut_events == 6);
+  EXPECT_GT(summary.spans, 0);
+}
+template <class Layout>
+void check_macroblock_geometry() {
+  using view = std::mdspan<double, extents, Layout>;
+  typename view::mapping_type mapping(extents(24, 40));
+  std::vector<double> a(mapping.required_span_size()), b(mapping.required_span_size());
+  view input(a.data(), mapping), output(b.data(), mapping);
+  for (std::size_t i = 0; i < 24; ++i) {
+    for (std::size_t j = 0; j < 40; ++j) {
+      input[i, j] = static_cast<double>(i * 100 + j);
+    }
+  }
+  const iai::detail::stencil_box<2> interior{{3, 7}, {23, 37}};
+  for (auto workers : {std::size_t{1}, std::size_t{4}}) {
+    const auto plan = iai::detail::inspect_stencil_microtile_work_plan(output, input, points, interior, workers, 2048);
+    EXPECT_EQ(plan.left, iai::detail::stencil_outer_left<view>());
+    EXPECT_GT(plan.cache_bytes, 0);
+    EXPECT_EQ(plan.useful_work, 20u * 30u);
+    std::vector<unsigned> visits(24UL * 40UL);
+    for (std::size_t work = 0; work < plan.work_count; ++work) {
+      auto residue = work;
+      iai::detail::stencil_box<2> block;
+      for (std::size_t p = 0; p < 2; ++p) {
+        auto d         = plan.left ? p : 1 - p;
+        block.begin[d] = plan.active.begin[d] + (residue % plan.counts[d]) * plan.shape[d];
+        residue /= plan.counts[d];
+        block.end[d] = block.begin[d] + std::min(plan.shape[d], plan.active.end[d] - block.begin[d]);
+      }
+      for (auto i = block.begin[0]; i < block.end[0]; ++i) {
+        for (auto j = block.begin[1]; j < block.end[1]; ++j) {
+          ++visits[i * 40 + j];
+        }
+      }
+    }
+    for (auto i = plan.active.begin[0]; i < plan.active.end[0]; ++i) {
+      for (auto j = plan.active.begin[1]; j < plan.active.end[1]; ++j) {
+        EXPECT_EQ(visits[i * 40 + j], 1u);
+      }
+    }
+    std::ranges::fill(b, -77.0);
+    auto updater = [](double& value, auto neighbors) -> auto {
+      value += 1;
+      for (auto x : neighbors) {
+        value += x;
+      }
+    };
+    ASSERT_TRUE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(points)>(input)));
+    iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, points, updater}, plan);
+    for (std::size_t i = 0; i < 24; ++i) {
+      for (std::size_t j = 0; j < 40; ++j) {
+        double expected = -77;
+        if (i >= 3 && i < 23 && j >= 7 && j < 37) {
+          expected = 1;
+          for (std::size_t p = 0; p < decltype(points)::size; ++p) {
+            expected += input
+              [static_cast<std::size_t>(static_cast<std::ptrdiff_t>(i) + points[p][0]),
+               static_cast<std::size_t>(static_cast<std::ptrdiff_t>(j) + points[p][1])];
+          }
+        }
+        EXPECT_EQ((output[i, j]), expected);
+      }
+    }
+    auto empty   = interior;
+    empty.end[0] = empty.begin[0];
+    EXPECT_EQ(iai::detail::inspect_stencil_microtile_work_plan(output, input, points, empty, workers).work_count, 0u);
+    auto huge  = interior;
+    huge.begin = {0, 0};
+    huge.end.fill(std::numeric_limits<std::size_t>::max());
+    const auto overflow = iai::detail::inspect_stencil_microtile_work_plan(output, input, points, huge, workers);
+    EXPECT_GT(overflow.work_count, 0u);
+    EXPECT_GT(overflow.footprint_bytes, 0u);
+  }
+}
+
+TEST(StencilPlan, FoldedMacroblockGeometry) {
+  check_macroblock_geometry<layout_tiled::layout_ltl<2, 4>>();
+  check_macroblock_geometry<layout_tiled::layout_ltr<2, 4>>();
+  check_macroblock_geometry<layout_tiled::layout_rtl<2, 4>>();
+  check_macroblock_geometry<layout_tiled::layout_rtr<2, 4>>();
+}
+// Independent output-coordinate oracle for analytical lexicographic weights.
+template <std::size_t Rank>
+void check_weighted_prefixes() {
+  for (bool left : {false, true}) {
+    iai::detail::stencil_microtile_work_plan<Rank> plan;
+    plan.left       = left;
+    plan.work_count = plan.useful_work = 1;
+    for (std::size_t d = 0; d < Rank; ++d) {
+      plan.tile_shape[d]     = d + 2;
+      plan.shape[d]          = d + 2;
+      plan.logical_shape[d]  = plan.shape[d] * plan.tile_shape[d];
+      plan.interior.begin[d] = d + 1;
+      plan.interior.end[d]   = 17 + d * 7;
+      plan.active.begin[d]   = plan.interior.begin[d] / plan.tile_shape[d];
+      plan.active.end[d]     = (plan.interior.end[d] - 1) / plan.tile_shape[d] + 1;
+      plan.counts[d]         = (plan.active.end[d] - plan.active.begin[d] - 1) / plan.shape[d] + 1;
+      plan.work_count *= plan.counts[d];
+      plan.useful_work *= plan.interior.end[d] - plan.interior.begin[d];
+    }
+    std::size_t accumulated = 0;
+    for (std::size_t id = 0; id < plan.work_count; ++id) {
+      EXPECT_EQ(iai::detail::stencil_microtile_prefix(plan, id), accumulated);
+      auto block         = iai::detail::stencil_microtile_block(plan, id);
+      std::size_t weight = 1;
+      for (std::size_t d = 0; d < Rank; ++d) {
+        std::size_t length = 0;
+        for (auto coordinate = plan.interior.begin[d]; coordinate < plan.interior.end[d]; ++coordinate) {
+          length
+            += coordinate / plan.tile_shape[d] >= block.begin[d] && coordinate / plan.tile_shape[d] < block.end[d];
+        }
+        weight *= length;
+      }
+      accumulated += weight;
+    }
+    EXPECT_EQ(accumulated, plan.useful_work);
+    EXPECT_EQ(iai::detail::stencil_microtile_prefix(plan, plan.work_count), accumulated);
+    for (int assignment : {0, 1, 2}) {
+      for (auto grain : {std::size_t{1}, std::size_t{5}, plan.work_count + 1}) {
+        for (auto workers : {std::size_t{1}, std::size_t{4}, plan.work_count + 3}) {
+          plan.assignment      = assignment;
+          plan.grain           = grain;
+          std::size_t previous = 0, maximum = 0;
+          for (std::size_t worker = 0; worker < workers; ++worker) {
+            auto range = iai::detail::stencil_microtile_ownership(plan, worker, workers);
+            EXPECT_EQ(range.begin, previous);
+            EXPECT_LE(range.begin, range.end);
+            EXPECT_LE(range.end, plan.work_count);
+            EXPECT_TRUE(range.begin == plan.work_count || range.begin % grain == 0);
+            maximum = std::max(
+              maximum,
+              iai::detail::stencil_microtile_prefix(plan, range.end)
+                - iai::detail::stencil_microtile_prefix(plan, range.begin)
+            );
+            previous = range.end;
+          }
+          EXPECT_EQ(previous, plan.work_count);
+          if (assignment == 0) {
+            EXPECT_LE(maximum, iai::detail::stencil_microtile_weighted_useful_bound(plan, workers));
+          }
+        }
+      }
+    }
+    plan.assignment      = 0;
+    plan.grain           = 5;
+    plan.useful_work     = std::numeric_limits<std::size_t>::max();
+    std::size_t previous = 0;
+    for (std::size_t worker = 0; worker < 11; ++worker) {
+      auto range = iai::detail::stencil_microtile_ownership(plan, worker, 11);
+      EXPECT_EQ(range.begin, previous);
+      EXPECT_LE(range.begin, range.end);
+      EXPECT_LE(range.end, plan.work_count);
+      previous = range.end;
+    }
+    EXPECT_EQ(previous, plan.work_count);
+    auto first = iai::detail::stencil_microtile_ownership(plan, 0, 4);
+    auto last  = iai::detail::stencil_microtile_ownership(plan, 3, 4);
+    EXPECT_EQ(first.begin, 0u);
+    EXPECT_EQ(last.end, plan.work_count);
+  }
+}
+TEST(StencilPlan, UniformWeightedBoundIsExact) {
+  iai::detail::stencil_microtile_work_plan<1> plan;
+  plan.tile_shape    = {2};
+  plan.shape         = {3};
+  plan.logical_shape = {6};
+  plan.active        = {{0}, {72}};
+  plan.interior      = {{0}, {144}};
+  plan.work_count = plan.counts[0] = 24;
+  plan.useful_work                 = 144;
+  for (auto grain : {1u, 2u, 3u, 4u, 6u}) {
+    plan.grain = grain;
+    for (std::size_t workers = 1; workers < 31; ++workers) {
+      std::size_t maximum = 0;
+      for (std::size_t worker = 0; worker < workers; ++worker) {
+        auto range = iai::detail::stencil_microtile_ownership(plan, worker, workers);
+        maximum    = std::max(
+          maximum,
+          iai::detail::stencil_microtile_prefix(plan, range.end)
+            - iai::detail::stencil_microtile_prefix(plan, range.begin)
+        );
+      }
+      EXPECT_EQ(maximum, iai::detail::stencil_microtile_weighted_useful_bound(plan, workers));
+    }
+  }
+  plan.useful_work = std::numeric_limits<std::size_t>::max();
+  EXPECT_EQ(iai::detail::stencil_microtile_weighted_useful_bound(plan, 4), plan.useful_work);
+}
+struct legacy_stencil_grain {
+  static constexpr std::size_t grain = 3;
+};
+struct preferred_stencil_chunk : legacy_stencil_grain {
+  static constexpr std::size_t chunk_by = 5;
+};
+TEST(StencilPlan, AnalyticalClippedOwnership) {
+  static_assert(iai::detail::stencil_microtile_controls<legacy_stencil_grain>::grain == 3);
+  static_assert(iai::detail::stencil_microtile_controls<preferred_stencil_chunk>::grain == 5);
+  static_assert(iai::detail::stencil_microtile_controls<iai::detail::stencil_microtile_policy<2>>::kernel == 1);
+  EXPECT_EQ(iai::detail::stencil_microtile_sample_worker(10, 0, 8), 0u);
+  EXPECT_EQ(iai::detail::stencil_microtile_sample_worker(10, 7, 8), 9u);
+  EXPECT_EQ(iai::detail::stencil_microtile_sample_worker(1, 0, 1), 0u);
+  check_weighted_prefixes<1>();
+  check_weighted_prefixes<2>();
+  check_weighted_prefixes<3>();
+  EXPECT_EQ(
+    iai::detail::stencil_microtile_target(std::numeric_limits<std::size_t>::max(), 4, 4),
+    std::numeric_limits<std::size_t>::max()
+  );
+}
+} // namespace
