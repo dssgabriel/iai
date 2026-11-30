@@ -19,7 +19,7 @@ target_sources(
     FILE_SET iai_public_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
-    FILES bindings.hpp md_reduce.hpp tuning.hpp
+    FILES bindings.hpp md_reduce.hpp neighborhood.hpp stencil.hpp tuning.hpp
     FILE_SET iai_detail_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
@@ -36,6 +36,7 @@ target_sources(
       detail/native_tiled_execution_policy.hpp
       detail/native_tiled_staged_fragment_reduce.hpp
       detail/native_tiled_view.hpp
+      detail/stencil.hpp
       detail/tuning_native_reduce.hpp
 )
 target_link_libraries(iai INTERFACE layout_tiled::layout_tiled iai::tuning)
