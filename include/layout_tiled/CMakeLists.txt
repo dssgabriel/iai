@@ -32,7 +32,7 @@ target_sources(
     FILE_SET layout_tiled_detail_headers
     TYPE HEADERS
     BASE_DIRS ${CMAKE_SOURCE_DIR}/include
-    FILES detail/common.hpp
+    FILES detail/common.hpp detail/macros.hpp
 )
 target_link_libraries(
   layout_tiled
@@ -52,7 +52,7 @@ include(CMakePackageConfigHelpers)
 configure_package_config_file(
   ${PROJECT_SOURCE_DIR}/cmake/config.cmake.in
   ${PROJECT_BINARY_DIR}/cmake/layout_tiled/layout-tiled-config.cmake
-  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout_tiled
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout-tiled
   NO_SET_AND_CHECK_MACRO
   NO_CHECK_REQUIRED_COMPONENTS_MACRO
 )
@@ -61,13 +61,13 @@ configure_package_config_file(
 install(
   FILES
     ${PROJECT_BINARY_DIR}/cmake/layout_tiled/layout-tiled-config.cmake
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout_tiled
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout-tiled
 )
 install(
   EXPORT layout-tiled-targets
   FILE layout-tiled-targets.cmake
   NAMESPACE layout_tiled::
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout_tiled
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout-tiled
 )
 
 # Export and install library headers

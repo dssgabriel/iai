@@ -36,7 +36,12 @@ endif()
 
 # --- PROJECT DEPENDENCIES --- #
 include(FetchContent)
-FetchContent_Declare(mdspan GIT_REPOSITORY https://github.com/kokkos/mdspan.git GIT_TAG origin/stable)
+set(MDSPAN_INSTALL_STDMODE_HEADERS ON CACHE BOOL "Install the mdspan compatibility headers" FORCE)
+FetchContent_Declare(
+  mdspan
+  GIT_REPOSITORY https://github.com/kokkos/mdspan.git
+  GIT_TAG e632e5d1b5c312f2c2e4cb222591db6a4f75dc57 # 5.3.0
+)
 FetchContent_MakeAvailable(mdspan)
 target_compile_definitions(mdspan INTERFACE -DMDSPAN_USE_BRACKET_OPERATOR)
 

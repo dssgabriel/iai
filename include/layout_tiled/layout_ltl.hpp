@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <utility>
 
-#include <experimental/__p0009_bits/layout_left.hpp>
+#include <experimental/mdspan>
 
 #include "detail/common.hpp"
 #include "detail/macros.hpp"
