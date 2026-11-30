@@ -394,7 +394,12 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_reduction_tile_in_ran
   const InputRangeTuple& input_ranges,
   Function& function
 ) -> void {
-  auto visit_bound_tile = [&](const auto& input_tiles) -> auto {
+  // Keep the physical-tile callback inside the caller's fragment lifetime.
+  auto visit_bound_tile = [&](const auto& input_tiles)
+#if defined(__clang__) || defined(__GNUC__)
+                            __attribute__((always_inline))
+#endif
+  -> auto {
     for_each_native_reduction_element<0, ReductionAxes, InputTuple>(
       tile_extents,
       local_coordinates,
