@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <cstddef>
+#include <cstdint>
 #include <experimental/mdspan>
 #include <type_traits>
 
@@ -23,7 +24,7 @@ auto required_span_size_of_large_empty_mapping() -> int {
 template <template <size_t...> class Layout>
 auto check_mapping_conversions() -> void {
   using dynamic_extents_type      = std::dextents<int, 2>;
-  using long_extents_type         = std::dextents<long long, 2>;
+  using long_extents_type         = std::dextents<int64_t, 2>;
   using static_extents_type       = std::extents<int, 4, 6>;
   using mixed_extents_type        = std::extents<int, 4, std::dynamic_extent>;
   using incompatible_extents_type = std::extents<int, 8, 6>;
@@ -58,7 +59,7 @@ auto check_mapping_conversions() -> void {
 #if !defined(NDEBUG)
 template <template <size_t...> class Layout>
 auto convert_to_unrepresentable_span_size() -> void {
-  using source_extents_type = std::dextents<long long, 2>;
+  using source_extents_type = std::dextents<int64_t, 2>;
   using source_mapping_type = typename Layout<1, 1>::template mapping<source_extents_type>;
   using dest_extents_type   = std::dextents<int, 2>;
   using dest_mapping_type   = typename Layout<1, 1>::template mapping<dest_extents_type>;
