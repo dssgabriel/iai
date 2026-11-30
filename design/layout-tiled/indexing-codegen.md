@@ -153,7 +153,7 @@ separately once re-run cleanly.
 ## Implications for Iai
 
 These results both reinforce Iai's architectural premise (see
-[locality.md](../locality.md) and [architecture.md](../architecture.md)) and
+[computational_model.md](../iai/computational_model.md) and [architecture.md](../iai/architecture.md)) and
 open concrete opportunities to simplify and improve Iai's execution layer:
 
 1. **Structural validation of Iai's core thesis:** Even when `layout_tiled`

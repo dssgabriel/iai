@@ -44,6 +44,6 @@ an existing array to another physical layout.
 Physical storage tiles are distinct from execution blocks selected by Iai.
 [`md_reduce`](md-reduce.md) and [`stencil`](stencil.md) derive traversal from
 their operands. Performance also depends on the operation, tile geometry and
-executor. See [storage and execution locality](../design/locality.md) and the
-[layout design notes](../design/layout-tiled/README.md) for investigations and
+executor. See [computational model](../design/iai/computational_model.md) and the
+[design documentation](../design/README.md) for investigations and
 storage-selection work.
