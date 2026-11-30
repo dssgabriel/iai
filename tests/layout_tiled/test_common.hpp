@@ -9,9 +9,14 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <experimental/mdspan>
 #include <type_traits>
 #include <utility>
+
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
+#include <experimental/mdspan>
+#else
+#include <mdspan>
+#endif
 
 #include <gtest/gtest.h>
 
