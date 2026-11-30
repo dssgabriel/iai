@@ -20,6 +20,7 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
+      build: ${{ steps.filter.outputs.build }}
       core: ${{ steps.filter.outputs.core }}
       tests: ${{ steps.filter.outputs.tests }}
       examples: ${{ steps.filter.outputs.examples }}
@@ -29,6 +30,10 @@ jobs:
       id: filter
       with:
         filters: |
+          build:
+            - '**/CMakeLists.txt'
+            - 'cmake/**'
+            - '.github/workflows/build.yml'
           core:
             - 'include/layout_tiled/**'
           tests:
@@ -40,7 +45,7 @@ jobs:
 
   build-tests:
     needs: changes
-    if: ${{ needs.changes.outputs.core == 'true' || needs.changes.outputs.tests == 'true' }}
+    if: ${{ needs.changes.outputs.build == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.tests == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -69,7 +74,7 @@ jobs:
 
   build-examples:
     needs: changes
-    if: ${{ needs.changes.outputs.core == 'true' || needs.changes.outputs.examples == 'true' }}
+    if: ${{ needs.changes.outputs.build == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.examples == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +101,7 @@ jobs:
 
   build-benchmarks:
     needs: changes
-    if: ${{ needs.changes.outputs.core == 'true' || needs.changes.outputs.benchmarks == 'true' }}
+    if: ${{ needs.changes.outputs.build == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.benchmarks == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -143,7 +148,7 @@ jobs:
 
   install:
     needs: changes
-    if: ${{ needs.changes.outputs.core == 'true' }}
+    if: ${{ needs.changes.outputs.build == 'true' || needs.changes.outputs.core == 'true' }}
     strategy:
       fail-fast: false
     runs-on: ubuntu-latest
