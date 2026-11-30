@@ -117,6 +117,7 @@ endif()
 
 # --- PROJECT TARGETS --- #
 add_subdirectory(include/layout_tiled)
+add_subdirectory(include/iai)
 
 if(LAYOUT_TILED_BUILD_TESTS)
   enable_testing()

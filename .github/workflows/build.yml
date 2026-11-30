@@ -36,6 +36,7 @@ jobs:
             - '.github/workflows/build.yml'
           core:
             - 'include/layout_tiled/**'
+            - 'include/iai/**'
           tests:
             - 'tests/layout_tiled/**'
           examples:

@@ -63,6 +63,8 @@ set(
   layout_rtl
   layout_rtr
   submdspan
+  iai
+  iai_reduce
 )
 
 foreach(test ${ALL_TESTS})
@@ -87,6 +89,9 @@ foreach(test ${ALL_TESTS})
       CXX_EXTENSIONS
         OFF
   )
+  if(test MATCHES "^iai")
+    target_link_libraries(layout_tiled.tests.${test} PRIVATE iai::iai)
+  endif()
   target_link_libraries(
     layout_tiled.tests.${test}
     PRIVATE
