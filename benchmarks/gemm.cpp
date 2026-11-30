@@ -6,6 +6,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <experimental/mdspan>
 #include <fstream>
 #include <iostream>
@@ -32,8 +33,8 @@ constexpr size_t TILE_L1 = 32;
 constexpr size_t TILE_L2 = 128;
 
 struct Config {
-  uint64_t n_ = 512;
-  uint64_t t_ = TILE_L1;
+  std::uint64_t n_ = 512;
+  std::uint64_t t_ = TILE_L1;
   std::string output_;
 };
 
