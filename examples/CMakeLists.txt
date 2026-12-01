@@ -21,7 +21,7 @@ foreach(example ${ALL_EXAMPLES})
       -Wmissing-include-dirs
       -Wformat=2
   )
-  target_compile_features(layout_tiled.examples.${example} PRIVATE cxx_std_23)
+  target_compile_features(layout_tiled.examples.${example} PRIVATE cxx_std_26)
   set_target_properties(
     layout_tiled.examples.${example}
     PROPERTIES

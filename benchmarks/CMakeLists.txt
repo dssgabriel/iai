@@ -34,7 +34,7 @@ foreach(bench ${ALL_BENCHMARKS})
       -march=native
       -g3
   )
-  target_compile_features(layout_tiled.benchmarks.${bench} PRIVATE cxx_std_23)
+  target_compile_features(layout_tiled.benchmarks.${bench} PRIVATE cxx_std_26)
   set_target_properties(
     layout_tiled.benchmarks.${bench}
     PROPERTIES

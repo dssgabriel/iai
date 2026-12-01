@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.30)
 
 project(layout-tiled VERSION 0.4.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for `std::mdspan`")
 
@@ -46,15 +46,73 @@ if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN)
   )
   FetchContent_MakeAvailable(mdspan)
 else()
-  include(CheckIncludeFileCXX)
-  check_include_file_cxx(mdspan LAYOUT_TILED_HAVE_STD_MDSPAN)
+  include(CheckCXXSourceCompiles)
+  set(layout_tiled_saved_cxx_standard "${CMAKE_CXX_STANDARD}")
+  set(layout_tiled_saved_cxx_standard_required "${CMAKE_CXX_STANDARD_REQUIRED}")
+  set(layout_tiled_saved_cxx_extensions "${CMAKE_CXX_EXTENSIONS}")
+  set(CMAKE_CXX_STANDARD 26)
+  set(CMAKE_CXX_STANDARD_REQUIRED ON)
+  set(CMAKE_CXX_EXTENSIONS OFF)
+
+  check_cxx_source_compiles("
+#include <mdspan>
+int main() {
+  std::dextents<size_t, 2> e{4, 5};
+  return static_cast<int>(e.extent(0) - 4);
+}
+" LAYOUT_TILED_HAVE_STD_MDSPAN)
   if(NOT LAYOUT_TILED_HAVE_STD_MDSPAN)
     message(FATAL_ERROR
-      "Standard library does not provide <mdspan>. "
+      "Standard library does not provide C++26 <mdspan>. "
       "Set -DLAYOUT_TILED_ENABLE_KOKKOS_MDSPAN=ON "
-      "or use a C++23 compiler with mdspan support."
+      "or use a C++26 compiler with <mdspan> support."
     )
   endif()
+
+  check_cxx_source_compiles("
+#include <mdspan>
+#include <version>
+#if !defined(__cpp_lib_submdspan) || __cpp_lib_submdspan < 202603L
+#error \"C++26 submdspan feature-test macro missing or older than 202603L\"
+#endif
+int main() {
+  using ext_t = std::dextents<size_t, 2>;
+  ext_t e{4, 5};
+  auto canon = std::canonical_slices(e, std::extent_slice<size_t, size_t, size_t>{0, 2, 1}, std::full_extent);
+  auto sub_exts = std::subextents(e, std::extent_slice<size_t, size_t, size_t>{0, 2, 1}, std::full_extent);
+  using result_t = std::submdspan_mapping_result<std::layout_right::mapping<decltype(sub_exts)>>;
+  result_t r{};
+  (void)canon;
+  (void)r;
+  return 0;
+}
+" LAYOUT_TILED_HAVE_STD_SUBMDSPAN)
+
+  if(layout_tiled_saved_cxx_standard)
+    set(CMAKE_CXX_STANDARD "${layout_tiled_saved_cxx_standard}")
+  else()
+    unset(CMAKE_CXX_STANDARD)
+  endif()
+  if(DEFINED layout_tiled_saved_cxx_standard_required AND NOT "${layout_tiled_saved_cxx_standard_required}" STREQUAL "")
+    set(CMAKE_CXX_STANDARD_REQUIRED "${layout_tiled_saved_cxx_standard_required}")
+  else()
+    unset(CMAKE_CXX_STANDARD_REQUIRED)
+  endif()
+  if(DEFINED layout_tiled_saved_cxx_extensions AND NOT "${layout_tiled_saved_cxx_extensions}" STREQUAL "")
+    set(CMAKE_CXX_EXTENSIONS "${layout_tiled_saved_cxx_extensions}")
+  else()
+    unset(CMAKE_CXX_EXTENSIONS)
+  endif()
+
+  if(LAYOUT_TILED_HAVE_STD_SUBMDSPAN)
+    message(STATUS "submdspan support enabled (provided by standard library <mdspan>)")
+  else()
+    message(STATUS "submdspan support unavailable in standard library <mdspan>; submdspan_mapping disabled")
+  endif()
+endif()
+
+if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN)
+  message(STATUS "submdspan support enabled (provided by Kokkos mdspan)")
 endif()
 
 # --- PROJECT TARGETS --- #
