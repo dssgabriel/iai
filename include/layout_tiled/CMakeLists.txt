@@ -10,7 +10,7 @@ target_sources(
     FILE_SET layout_tiled_public_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
-    FILES layout_rtr.hpp layout_rtl.hpp layout_ltr.hpp layout_ltl.hpp
+    FILES layout_rtr.hpp layout_rtl.hpp layout_ltr.hpp layout_ltl.hpp layout_tiled_strided.hpp
     FILE_SET layout_tiled_detail_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include

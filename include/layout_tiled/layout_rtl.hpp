@@ -19,6 +19,7 @@
 
 #include "detail/common.hpp"
 #include "detail/macros.hpp"
+#include "layout_tiled_strided.hpp"
 
 namespace layout_tiled {
 
@@ -160,6 +161,16 @@ public:
     operator==(const mapping& lhs, const mapping<OtherExtents>& rhs) noexcept -> bool {
       return lhs.extents() == rhs.extents();
     }
+
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+    template <class... SliceSpecifiers>
+      requires (extents_type::rank() == sizeof...(SliceSpecifiers))
+               && (detail::canonical_slice<SliceSpecifiers, index_type> && ...)
+    LAYOUT_TILED_INLINE_FUNCTION
+      friend constexpr auto submdspan_mapping(const mapping& src, SliceSpecifiers... slices) {
+      return detail::make_sub_tiled_mapping<TileExtents...>(src, slices...);
+    }
+#endif
 
     /// Mapping is always unique.
     LAYOUT_TILED_INLINE_FUNCTION

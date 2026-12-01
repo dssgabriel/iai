@@ -9,8 +9,10 @@
 #include <concepts>
 #include <cstddef>
 #include <limits>
+#include <tuple>
 #include <type_traits>
 #include <utility>
+#include <version>
 
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
@@ -19,6 +21,10 @@
 #endif
 
 #include "macros.hpp"
+
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN) || (defined(__cpp_lib_submdspan) && __cpp_lib_submdspan >= 202603L)
+#define LAYOUT_TILED_HAS_SUBMDSPAN
+#endif
 
 namespace layout_tiled::detail {
 
@@ -126,6 +132,82 @@ LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto rev_prod_of_extents(size_t i) noexc
   assert(i < sizeof...(Exts));
   return table[i];
 }
+
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+template <class Tuple>
+consteval auto first_canonical_slice(const Tuple& t) noexcept {
+  using std::get;
+  return get<0>(t);
+}
+
+/// Exact canonical constant-index type produced by the active `mdspan` provider's
+/// `std::canonical_slices` (e.g., `std::constant_wrapper` in ISO C++26, or
+/// Kokkos `mdspan`'s backport when `<type_traits>` lacks `std::constant_wrapper`).
+template <class IndexType, IndexType Value>
+using canonical_constant_t = std::remove_cvref_t<decltype(first_canonical_slice(
+  std::canonical_slices(std::dextents<IndexType, 1>{}, std::integral_constant<IndexType, Value>{})
+))>;
+
+template <class T, class IndexType>
+consteval auto is_provider_canonical_constant_wrapper() noexcept -> bool {
+  if constexpr (requires {
+                  typename T::value_type;
+                  T::value;
+                }) {
+    if constexpr (std::same_as<typename T::value_type, IndexType>) {
+      if constexpr (std::cmp_greater_equal(T::value, 0)) {
+        return std::same_as<T, canonical_constant_t<IndexType, T::value>>;
+      }
+    }
+  }
+  return false;
+}
+
+template <class T, class IndexType>
+concept canonical_constant_wrapper = is_provider_canonical_constant_wrapper<T, IndexType>();
+
+template <class T, class IndexType>
+concept canonical_index = std::same_as<T, IndexType> || canonical_constant_wrapper<T, IndexType>;
+
+template <class T, class IndexType>
+inline constexpr bool is_canonical_extent_slice_v = false;
+
+template <class Offset, class Extent, class Stride, class IndexType>
+  requires canonical_index<Offset, IndexType> && canonical_index<Extent, IndexType>
+             && canonical_index<Stride, IndexType>
+             && (!canonical_constant_wrapper<Extent, IndexType> || !canonical_constant_wrapper<Stride, IndexType> || Extent::value < 2 || Stride::value > 0)
+inline constexpr bool is_canonical_extent_slice_v<std::extent_slice<Offset, Extent, Stride>, IndexType> = true;
+
+template <class T, class IndexType>
+concept canonical_extent_slice = is_canonical_extent_slice_v<T, IndexType>;
+
+/// Canonical slice types accepted by C++26 `submdspan_mapping` ([mdspan.sub.map.sliceable]).
+template <class S, class IndexType>
+concept canonical_slice
+  = std::same_as<S, std::full_extent_t> || canonical_index<S, IndexType> || canonical_extent_slice<S, IndexType>;
+
+/// Returns the lower bound of a canonical slice specifier.
+template <class IndexType, canonical_slice<IndexType> Slice>
+LAYOUT_TILED_INLINE_FUNCTION constexpr auto first_of(Slice s) noexcept -> IndexType {
+  if constexpr (std::same_as<Slice, std::full_extent_t>) {
+    return IndexType{0};
+  } else if constexpr (canonical_index<Slice, IndexType>) {
+    return static_cast<IndexType>(s);
+  } else {
+    return static_cast<IndexType>(s.offset);
+  }
+}
+
+/// Returns the step stride of a canonical slice specifier.
+template <class IndexType, canonical_slice<IndexType> Slice>
+LAYOUT_TILED_INLINE_FUNCTION constexpr auto stride_of(Slice s) noexcept -> IndexType {
+  if constexpr (canonical_extent_slice<Slice, IndexType>) {
+    return static_cast<IndexType>(s.stride);
+  } else {
+    return IndexType{1};
+  }
+}
+#endif // defined(LAYOUT_TILED_HAS_SUBMDSPAN)
 
 } // namespace layout_tiled::detail
 
