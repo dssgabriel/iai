@@ -5,64 +5,209 @@
 #define INCLUDED_LAYOUT_TILED_DETAIL_COMMON
 
 #include <array>
+#include <cassert>
+#include <concepts>
 #include <cstddef>
+#include <limits>
+#include <tuple>
 #include <type_traits>
 #include <utility>
+#include <version>
+
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
+#include <experimental/mdspan>
+#else
+#include <mdspan>
+#endif
 
 #include "macros.hpp"
 
+#if defined(LAYOUT_TILED_KOKKOS_MDSPAN) || (defined(__cpp_lib_submdspan) && __cpp_lib_submdspan >= 202603L)
+#define LAYOUT_TILED_HAS_SUBMDSPAN
+#endif
+
 namespace layout_tiled::detail {
+
+template <class T, class IndexType>
+concept index_convertible = std::is_convertible_v<T, IndexType> && std::is_nothrow_constructible_v<IndexType, T>;
+
+template <class T>
+inline constexpr bool is_extents_v = false;
+
+template <class IndexType, size_t... Extents>
+inline constexpr bool is_extents_v<std::extents<IndexType, Extents...>> = true;
+
+template <class T>
+concept extents_specialization = is_extents_v<T>;
 
 template <std::integral IdxType, class From>
   requires std::integral<From>
-LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto is_idx_in_extent(IdxType extent, From value) -> bool {
-  if constexpr (std::is_signed_v<From>) {
-    if (value < 0) {
-      return false;
-    }
+LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto is_idx_in_extent(IdxType extent, From value) noexcept -> bool {
+  return std::cmp_greater_equal(value, 0) && std::cmp_less(value, extent);
+}
+
+template <class IndexType, std::integral IdxType, class From>
+  requires index_convertible<From, IndexType>
+LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto convert_and_check_idx(IdxType extent, From&& value) noexcept
+  -> IndexType {
+  if constexpr (std::integral<std::remove_cvref_t<From>>) {
+    assert("layout_tiled: out of bounds indexing" && is_idx_in_extent(extent, value));
+    return static_cast<IndexType>(value);
+  } else {
+    const auto converted = static_cast<IndexType>(std::forward<From>(value));
+    assert("layout_tiled: out of bounds indexing" && is_idx_in_extent(extent, converted));
+    return converted;
   }
-  using Tp = std::common_type_t<IdxType, From>;
-  return static_cast<Tp>(value) < static_cast<Tp>(extent);
+}
+
+template <class IndexType, std::integral IdxType, class V>
+LAYOUT_TILED_INLINE_FUNCTION constexpr auto is_idx_value_in_extent(IdxType extent, const V& v) noexcept -> bool {
+  if constexpr (std::integral<V>) {
+    return is_idx_in_extent(extent, v);
+  } else {
+    return is_idx_in_extent(extent, static_cast<IndexType>(v));
+  }
 }
 
 template <size_t... Idxs, class Extents, class... From>
 LAYOUT_TILED_INLINE_FUNCTION constexpr auto
-is_md_idx_in_span([[maybe_unused]] std::index_sequence<Idxs...> _, const Extents& ext, From... values) -> bool {
-  return (is_idx_in_extent(ext.extent(Idxs), static_cast<typename Extents::index_type>(values)) && ...);
+is_md_idx_in_span([[maybe_unused]] std::index_sequence<Idxs...> _, const Extents& ext, const From&... values) noexcept
+  -> bool {
+  return (is_idx_value_in_extent<typename Extents::index_type>(ext.extent(Idxs), values) && ...);
 }
 
-/// If `i > 0`, computes the product of extents up to `i` for all `k` in the range [0, i), otherwise 1.
-///
-/// Pre-condition: `i < sizeof...(Exts)`
-template <class E, E... Exts>
-LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto fwd_prod_of_extents(E i) noexcept -> E {
-  if (0 == i) {
-    return 1;
+template <class IndexType, size_t... TileExtents>
+consteval auto tile_size_is_representable() noexcept -> bool {
+  size_t product           = 1;
+  constexpr auto max_index = static_cast<size_t>((std::numeric_limits<IndexType>::max)());
+  for (const size_t extent : std::array<size_t, sizeof...(TileExtents)>{TileExtents...}) {
+    if (extent > max_index / product) {
+      return false;
+    }
+    product *= extent;
   }
-  constexpr std::array<E, sizeof...(Exts)> extents{Exts...};
-  E product = 1;
-  for (E k = 0; k < i; ++k) {
-    product *= extents[k];
-  }
-  return product;
+  return true;
 }
 
-/// If `i < sizeof...(Exts)`, computes the product of extents up to `i` for all `k` in the range
-/// [i+1, sizeof...(Exts)), otherwise 1.
+/// If `i > 0`, returns the product of extents up to `i` for all `k` in [0, i), otherwise 1.
 ///
-/// Pre-condition: `i < sizeof...(Exts)`
-template <class E, E... Exts>
-LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto rev_prod_of_extents(E i) noexcept -> E {
-  if (sizeof...(Exts) < i + 1) {
-    return 1;
+/// Precondition: `i < sizeof...(Exts)`
+template <class E, size_t... Exts>
+LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto fwd_prod_of_extents(size_t i) noexcept -> E {
+  constexpr auto table = []() consteval -> std::array<E, sizeof...(Exts)> {
+    constexpr std::array<size_t, sizeof...(Exts)> extents{Exts...};
+    std::array<E, sizeof...(Exts)> result{};
+    E product = 1;
+    for (size_t k = 0; k < sizeof...(Exts); ++k) {
+      result[k] = product;
+      if (k + 1 < sizeof...(Exts)) {
+        product = static_cast<E>(product * static_cast<E>(extents[k]));
+      }
+    }
+    return result;
   }
-  constexpr std::array<E, sizeof...(Exts)> extents{Exts...};
-  E product = 1;
-  for (E k = i + 1; k < sizeof...(Exts); ++k) {
-    product *= extents[k];
-  }
-  return product;
+  ();
+  assert(i < sizeof...(Exts));
+  return table[i];
 }
+
+/// If `i + 1 < sizeof...(Exts)`, returns the product of extents for all `k` in [i+1, sizeof...(Exts)), otherwise 1.
+///
+/// Precondition: `i < sizeof...(Exts)`
+template <class E, size_t... Exts>
+LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto rev_prod_of_extents(size_t i) noexcept -> E {
+  constexpr auto table = []() consteval -> std::array<E, sizeof...(Exts)> {
+    constexpr std::array<size_t, sizeof...(Exts)> extents{Exts...};
+    std::array<E, sizeof...(Exts)> result{};
+    E product = 1;
+    for (size_t k = sizeof...(Exts); k > 0; --k) {
+      result[k - 1] = product;
+      if (k > 1) {
+        product = static_cast<E>(product * static_cast<E>(extents[k - 1]));
+      }
+    }
+    return result;
+  }
+  ();
+  assert(i < sizeof...(Exts));
+  return table[i];
+}
+
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+template <class Tuple>
+consteval auto first_canonical_slice(const Tuple& t) noexcept {
+  using std::get;
+  return get<0>(t);
+}
+
+/// Exact canonical constant-index type produced by the active `mdspan` provider's
+/// `std::canonical_slices` (e.g., `std::constant_wrapper` in ISO C++26, or
+/// Kokkos `mdspan`'s backport when `<type_traits>` lacks `std::constant_wrapper`).
+template <class IndexType, IndexType Value>
+using canonical_constant_t = std::remove_cvref_t<decltype(first_canonical_slice(
+  std::canonical_slices(std::dextents<IndexType, 1>{}, std::integral_constant<IndexType, Value>{})
+))>;
+
+template <class T, class IndexType>
+consteval auto is_provider_canonical_constant_wrapper() noexcept -> bool {
+  if constexpr (requires {
+                  typename T::value_type;
+                  T::value;
+                }) {
+    if constexpr (std::same_as<typename T::value_type, IndexType>) {
+      if constexpr (std::cmp_greater_equal(T::value, 0)) {
+        return std::same_as<T, canonical_constant_t<IndexType, T::value>>;
+      }
+    }
+  }
+  return false;
+}
+
+template <class T, class IndexType>
+concept canonical_constant_wrapper = is_provider_canonical_constant_wrapper<T, IndexType>();
+
+template <class T, class IndexType>
+concept canonical_index = std::same_as<T, IndexType> || canonical_constant_wrapper<T, IndexType>;
+
+template <class T, class IndexType>
+inline constexpr bool is_canonical_extent_slice_v = false;
+
+template <class Offset, class Extent, class Stride, class IndexType>
+  requires canonical_index<Offset, IndexType> && canonical_index<Extent, IndexType>
+             && canonical_index<Stride, IndexType>
+             && (!canonical_constant_wrapper<Extent, IndexType> || !canonical_constant_wrapper<Stride, IndexType> || Extent::value < 2 || Stride::value > 0)
+inline constexpr bool is_canonical_extent_slice_v<std::extent_slice<Offset, Extent, Stride>, IndexType> = true;
+
+template <class T, class IndexType>
+concept canonical_extent_slice = is_canonical_extent_slice_v<T, IndexType>;
+
+/// Canonical slice types accepted by C++26 `submdspan_mapping` ([mdspan.sub.map.sliceable]).
+template <class S, class IndexType>
+concept canonical_slice
+  = std::same_as<S, std::full_extent_t> || canonical_index<S, IndexType> || canonical_extent_slice<S, IndexType>;
+
+/// Returns the lower bound of a canonical slice specifier.
+template <class IndexType, canonical_slice<IndexType> Slice>
+LAYOUT_TILED_INLINE_FUNCTION constexpr auto first_of(Slice s) noexcept -> IndexType {
+  if constexpr (std::same_as<Slice, std::full_extent_t>) {
+    return IndexType{0};
+  } else if constexpr (canonical_index<Slice, IndexType>) {
+    return static_cast<IndexType>(s);
+  } else {
+    return static_cast<IndexType>(s.offset);
+  }
+}
+
+/// Returns the step stride of a canonical slice specifier.
+template <class IndexType, canonical_slice<IndexType> Slice>
+LAYOUT_TILED_INLINE_FUNCTION constexpr auto stride_of(Slice s) noexcept -> IndexType {
+  if constexpr (canonical_extent_slice<Slice, IndexType>) {
+    return static_cast<IndexType>(s.stride);
+  } else {
+    return IndexType{1};
+  }
+}
+#endif // defined(LAYOUT_TILED_HAS_SUBMDSPAN)
 
 } // namespace layout_tiled::detail
 

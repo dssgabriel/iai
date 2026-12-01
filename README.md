@@ -1,11 +1,11 @@
-# Tiled layouts for C++23's `std::mdspan`
+# Tiled layouts for C++26's `std::mdspan`
 
 > [!WARNING]
 > This repository is a Work In Progress (WIP).
 
 ## Introduction
 
-This project implements tiled layouts for C++23's `std::mdspan`.
+This project implements tiled layouts for C++26's `std::mdspan`.
 Tiled layouts aim to increase the performance of computationally intensive algorithms by improving both spatial and temporal data locality.
 
 ## Motivation and scope
@@ -32,12 +32,14 @@ The proposed layouts are based on [kokkos/mdspan tiled layout example](https://g
 ### Pre-requisites
 
 Ensure you have the following software installed on your system:
-- C++23 conforming compiler;
-- `cmake` v3.28+;
+- C++26 conforming compiler;
+- `cmake` v3.30+;
 - `make` or `ninja`.
 
 By default, this project automatically fetches [Kokkos' `mdspan` reference implementation](https://github.com/kokkos/mdspan).
 Configure with `-DLAYOUT_TILED_ENABLE_KOKKOS_MDSPAN=OFF` to use the C++ standard library's `<mdspan>` implementation instead.
+
+`std::submdspan` integration (`submdspan_mapping` and `layout_tiled_strided`) is enabled automatically whenever the selected `mdspan` provider supports C++26 `submdspan` (`std::subextents` / `std::extent_slice`).
 
 ### Build
 

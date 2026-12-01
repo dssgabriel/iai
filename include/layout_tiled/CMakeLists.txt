@@ -1,24 +1,6 @@
 add_library(layout_tiled.compile_flags INTERFACE)
-target_compile_options(
-  layout_tiled.compile_flags
-  INTERFACE
-    -Wall
-    -Wextra
-    -Wshadow
-    -Wpedantic
-    -Wcast-align
-    -Wconversion
-    -Wmissing-include-dirs
-    -Wformat=2
-)
-# Require C++23 w/o GNU extensions
-target_compile_features(layout_tiled.compile_flags INTERFACE cxx_std_23)
-set_target_properties(
-  layout_tiled.compile_flags
-  PROPERTIES
-    CXX_EXTENSIONS
-      OFF
-)
+# Require C++26
+target_compile_features(layout_tiled.compile_flags INTERFACE cxx_std_26)
 
 add_library(layout_tiled INTERFACE)
 add_library(layout_tiled::layout_tiled ALIAS layout_tiled)
@@ -27,11 +9,11 @@ target_sources(
   INTERFACE
     FILE_SET layout_tiled_public_headers
     TYPE HEADERS
-    BASE_DIRS ${CMAKE_SOURCE_DIR}/include
-    FILES layout_rtr.hpp layout_rtl.hpp layout_ltr.hpp layout_ltl.hpp
+    BASE_DIRS ${PROJECT_SOURCE_DIR}/include
+    FILES layout_rtr.hpp layout_rtl.hpp layout_ltr.hpp layout_ltl.hpp layout_tiled_strided.hpp
     FILE_SET layout_tiled_detail_headers
     TYPE HEADERS
-    BASE_DIRS ${CMAKE_SOURCE_DIR}/include
+    BASE_DIRS ${PROJECT_SOURCE_DIR}/include
     FILES detail/common.hpp detail/macros.hpp
 )
 target_compile_definitions(

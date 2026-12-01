@@ -23,7 +23,7 @@ function(expect_static_invariant_failure layout invariant diagnostic)
     CMAKE_FLAGS
       "-DINCLUDE_DIRECTORIES:STRING=${static_invariant_include_dirs}"
     CXX_STANDARD
-      23
+      26
     CXX_STANDARD_REQUIRED
       ON
     CXX_EXTENSIONS
@@ -48,6 +48,12 @@ foreach(layout RANGE 0 3)
   expect_static_invariant_failure(${layout} 2 "tile size must be representable")
 endforeach()
 
+if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN OR LAYOUT_TILED_HAVE_STD_SUBMDSPAN)
+  expect_static_invariant_failure(4 1 "product of static extents must be representable")
+  expect_static_invariant_failure(4 2 "tile size must be representable")
+  expect_static_invariant_failure(4 3 "product of static extents must be representable")
+endif()
+
 set(
   ALL_TESTS
   common
@@ -55,6 +61,7 @@ set(
   layout_ltr
   layout_rtl
   layout_rtr
+  submdspan
 )
 
 foreach(test ${ALL_TESTS})
@@ -72,7 +79,7 @@ foreach(test ${ALL_TESTS})
       -Wmissing-include-dirs
       -Wformat=2
   )
-  target_compile_features(layout_tiled.tests.${test} PRIVATE cxx_std_23)
+  target_compile_features(layout_tiled.tests.${test} PRIVATE cxx_std_26)
   set_target_properties(
     layout_tiled.tests.${test}
     PROPERTIES

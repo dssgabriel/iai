@@ -5,7 +5,6 @@
 #define INCLUDED_LAYOUT_TILED_TESTS_COMMON
 
 #include <array>
-#include <complex>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -25,10 +24,8 @@
 class IntType {
 public:
   constexpr IntType() = default;
-  constexpr explicit IntType(int value) noexcept : value_(value) {}
-
-  // The mapping tests exercise implicit conversion to the index type.
-  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,misc-explicit-constructor)
+  constexpr explicit IntType(int v) noexcept : value_(v) {}
+  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,hicpp-explicit-conversions,misc-explicit-constructor)
   constexpr operator int() const noexcept {
     return value_;
   }
@@ -40,10 +37,8 @@ private:
 class IntTypeNC {
 public:
   constexpr IntTypeNC() = default;
-  constexpr explicit IntTypeNC(int value) noexcept : value_(value) {}
-
-  // The mapping tests exercise implicit conversion to the index type.
-  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,misc-explicit-constructor)
+  constexpr explicit IntTypeNC(int v) noexcept : value_(v) {}
+  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,hicpp-explicit-conversions,misc-explicit-constructor)
   constexpr operator int() noexcept {
     return value_;
   }
@@ -52,11 +47,53 @@ private:
   int value_{};
 };
 
-// --- SFINAE helpers to check if mapping(idxs...) is valid ---
+class ThrowingInt {
+public:
+  constexpr ThrowingInt() = default;
+  constexpr explicit ThrowingInt(int v) noexcept : value_(v) {}
+  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,hicpp-explicit-conversions,misc-explicit-constructor)
+  constexpr operator int() const {
+    return value_;
+  }
+
+private:
+  int value_{};
+};
+
+class MoveOnlyIdx {
+public:
+  constexpr explicit MoveOnlyIdx(int v) noexcept : value_(v) {}
+  constexpr MoveOnlyIdx(MoveOnlyIdx&&) noexcept                    = default;
+  constexpr auto operator=(MoveOnlyIdx&&) noexcept -> MoveOnlyIdx& = default;
+  MoveOnlyIdx(const MoveOnlyIdx&)                                  = delete;
+  auto operator=(const MoveOnlyIdx&) -> MoveOnlyIdx&               = delete;
+  constexpr ~MoveOnlyIdx() noexcept                                = default;
+  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,hicpp-explicit-conversions,misc-explicit-constructor)
+  constexpr operator int() const noexcept {
+    return value_;
+  }
+
+private:
+  int value_{};
+};
+
+class RvalueOnlyIdx {
+public:
+  constexpr explicit RvalueOnlyIdx(int v) noexcept : value_(v) {}
+  // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,google-explicit-constructor,hicpp-explicit-conversions,misc-explicit-constructor)
+  constexpr operator int() && noexcept {
+    return value_;
+  }
+
+private:
+  int value_{};
+};
+
+// --- Concept helpers to check if mapping(idxs...) is valid ---
 
 template <class Mapping, class... Idxs>
-concept operator_constraints = requires(Mapping m, Idxs... idxs) {
-  { m(idxs...) } -> std::same_as<typename Mapping::index_type>;
+concept operator_constraints = requires(Mapping m, Idxs&&... idxs) {
+  { m(std::forward<Idxs>(idxs)...) } -> std::same_as<typename Mapping::index_type>;
 };
 
 template <class Mapping, class... Idxs>
@@ -64,7 +101,7 @@ constexpr auto check_operator_constraints([[maybe_unused]] Mapping mapping, [[ma
   return operator_constraints<Mapping, Idxs...>;
 }
 
-// --- Manual reference computations for each layout variant ---
+// --- Manual reference computation for each tiled layout variant ---
 
 template <size_t Rank>
 struct OffsetCoordinates {
@@ -72,129 +109,50 @@ struct OffsetCoordinates {
   std::array<size_t, Rank> indices;
 };
 
-template <size_t... TileExtents>
-constexpr auto ltl_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
+template <bool OuterLeft, bool InnerLeft, size_t... TileExtents>
+constexpr auto tiled_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
   const auto& [extents, idx] = coordinates;
-  constexpr size_t R     = sizeof...(TileExtents);
-  constexpr auto textent = std::array<size_t, R>{TileExtents...};
+  constexpr size_t R         = sizeof...(TileExtents);
+  constexpr auto textent     = std::array<size_t, R>{TileExtents...};
 
   size_t outer_offset = 0;
   size_t outer_stride = 1;
-  for (size_t i = 0; i < R; ++i) {
-    outer_offset += (idx.at(i) / textent.at(i)) * outer_stride;
-    outer_stride *= extents.at(i) / textent.at(i);
-  }
-
   size_t inner_offset = 0;
   size_t inner_stride = 1;
-  for (size_t i = 0; i < R; ++i) {
-    inner_offset += (idx.at(i) % textent.at(i)) * inner_stride;
-    inner_stride *= textent.at(i);
+  size_t tile_size    = 1;
+  for (size_t step = 0; step < R; ++step) {
+    const size_t oi = OuterLeft ? step : (R - 1 - step);
+    const size_t ii = InnerLeft ? step : (R - 1 - step);
+    outer_offset += (idx[oi] / textent[oi]) * outer_stride;
+    outer_stride *= extents[oi] / textent[oi];
+    inner_offset += (idx[ii] % textent[ii]) * inner_stride;
+    inner_stride *= textent[ii];
+    tile_size *= textent[step];
   }
-
-  size_t tile_size = 1;
-  for (auto t : textent) {
-    tile_size *= t;
-  }
-
   return outer_offset * tile_size + inner_offset;
+}
+
+template <size_t... TileExtents>
+constexpr auto ltl_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
+  return tiled_offset<true, true, TileExtents...>(coordinates);
 }
 
 template <size_t... TileExtents>
 constexpr auto ltr_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
-  const auto& [extents, idx] = coordinates;
-  constexpr size_t R     = sizeof...(TileExtents);
-  constexpr auto textent = std::array<size_t, R>{TileExtents...};
-
-  size_t outer_offset = 0;
-  size_t outer_stride = 1;
-  for (size_t i = 0; i < R; ++i) {
-    outer_offset += (idx.at(i) / textent.at(i)) * outer_stride;
-    outer_stride *= extents.at(i) / textent.at(i);
-  }
-
-  size_t inner_offset = 0;
-  size_t inner_stride = 1;
-  for (size_t i = R; i > 0; --i) {
-    inner_offset += (idx.at(i - 1) % textent.at(i - 1)) * inner_stride;
-    inner_stride *= textent.at(i - 1);
-  }
-
-  size_t tile_size = 1;
-  for (auto t : textent) {
-    tile_size *= t;
-  }
-
-  return outer_offset * tile_size + inner_offset;
+  return tiled_offset<true, false, TileExtents...>(coordinates);
 }
 
 template <size_t... TileExtents>
 constexpr auto rtl_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
-  const auto& [extents, idx] = coordinates;
-  constexpr size_t R     = sizeof...(TileExtents);
-  constexpr auto textent = std::array<size_t, R>{TileExtents...};
-
-  size_t outer_offset = 0;
-  size_t outer_stride = 1;
-  for (size_t i = R; i > 0; --i) {
-    outer_offset += (idx.at(i - 1) / textent.at(i - 1)) * outer_stride;
-    outer_stride *= extents.at(i - 1) / textent.at(i - 1);
-  }
-
-  size_t inner_offset = 0;
-  size_t inner_stride = 1;
-  for (size_t i = 0; i < R; ++i) {
-    inner_offset += (idx.at(i) % textent.at(i)) * inner_stride;
-    inner_stride *= textent.at(i);
-  }
-
-  size_t tile_size = 1;
-  for (auto t : textent) {
-    tile_size *= t;
-  }
-
-  return outer_offset * tile_size + inner_offset;
+  return tiled_offset<false, true, TileExtents...>(coordinates);
 }
 
 template <size_t... TileExtents>
 constexpr auto rtr_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
-  const auto& [extents, idx] = coordinates;
-  constexpr size_t R     = sizeof...(TileExtents);
-  constexpr auto textent = std::array<size_t, R>{TileExtents...};
-
-  size_t outer_offset = 0;
-  size_t outer_stride = 1;
-  for (size_t i = R; i > 0; --i) {
-    outer_offset += (idx.at(i - 1) / textent.at(i - 1)) * outer_stride;
-    outer_stride *= extents.at(i - 1) / textent.at(i - 1);
-  }
-
-  size_t inner_offset = 0;
-  size_t inner_stride = 1;
-  for (size_t i = R; i > 0; --i) {
-    inner_offset += (idx.at(i - 1) % textent.at(i - 1)) * inner_stride;
-    inner_stride *= textent.at(i - 1);
-  }
-
-  size_t tile_size = 1;
-  for (auto t : textent) {
-    tile_size *= t;
-  }
-
-  return outer_offset * tile_size + inner_offset;
+  return tiled_offset<false, false, TileExtents...>(coordinates);
 }
 
-// --- Generic helpers ---
-
-/// Computes the product of all elements in the array.
-template <size_t N>
-constexpr auto prod(std::array<size_t, N> arr) -> size_t {
-  size_t p = 1;
-  for (auto x : arr) {
-    p *= x;
-  }
-  return p;
-}
+// --- Shared base-layout checks ---
 
 template <class Layout>
 constexpr auto base_mapping_is_constexpr() -> bool {
@@ -224,10 +182,10 @@ void check_mdspan_end_to_end() {
       const int offset = mapping(IntType(i), IntType(j));
       ASSERT_GE(offset, 0);
       ASSERT_LT(static_cast<size_t>(offset), storage.size());
-      EXPECT_FALSE(seen.at(static_cast<size_t>(offset)));
-      seen.at(static_cast<size_t>(offset)) = true;
+      EXPECT_FALSE(seen[static_cast<size_t>(offset)]);
+      seen[static_cast<size_t>(offset)] = true;
 
-      storage.at(static_cast<size_t>(offset)) = 1000 + i * view.extent(1) + j;
+      storage[static_cast<size_t>(offset)] = 1000 + i * view.extent(1) + j;
       EXPECT_EQ(&(view[i, j]), storage.data() + offset);
       EXPECT_EQ((view[i, j]), 1000 + i * view.extent(1) + j);
     }

@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstddef>
 #include <limits>
+#include <type_traits>
 #include <utility>
 
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
@@ -18,6 +19,7 @@
 
 #include "detail/common.hpp"
 #include "detail/macros.hpp"
+#include "layout_tiled_strided.hpp"
 
 namespace layout_tiled {
 
@@ -149,14 +151,9 @@ public:
     }
 
     template <class... Idxs>
-      requires (extents_type::rank() == sizeof...(Idxs)) && (std::is_convertible_v<Idxs, index_type> && ...)
+      requires (extents_type::rank() == sizeof...(Idxs)) && (detail::index_convertible<Idxs, index_type> && ...)
     LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto operator()(Idxs... idxs) const noexcept -> index_type {
-      assert(
-        "layout_tiled::layout_ltl::mapping: out of bounds indexing"
-        && detail::is_md_idx_in_span(std::make_index_sequence<extents_type::rank()>(), extents_, idxs...)
-      );
-
-      return tile_offset_outer(static_cast<index_type>(idxs)...) + tile_offset_inner(static_cast<index_type>(idxs)...);
+      return eval_offset_impl(std::make_index_sequence<extents_type::rank()>(), std::move(idxs)...);
     }
 
     template <class OtherExtents>
@@ -165,6 +162,16 @@ public:
     operator==(const mapping& lhs, const mapping<OtherExtents>& rhs) noexcept -> bool {
       return lhs.extents() == rhs.extents();
     }
+
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+    template <class... SliceSpecifiers>
+      requires (extents_type::rank() == sizeof...(SliceSpecifiers))
+               && (detail::canonical_slice<SliceSpecifiers, index_type> && ...)
+    LAYOUT_TILED_INLINE_FUNCTION
+      friend constexpr auto submdspan_mapping(const mapping& src, SliceSpecifiers... slices) {
+      return detail::make_sub_tiled_mapping<TileExtents...>(src, slices...);
+    }
+#endif
 
     /// Mapping is always unique.
     LAYOUT_TILED_INLINE_FUNCTION
@@ -200,7 +207,7 @@ public:
     /// Stride is the forward product of tile extents.
     LAYOUT_TILED_INLINE_FUNCTION
     constexpr auto stride(rank_type r) const noexcept -> index_type {
-      return detail::fwd_prod_of_extents<index_type, TileExtents...>(r);
+      return detail::fwd_prod_of_extents<index_type, TileExtents...>(static_cast<size_t>(r));
     }
     /* --- END REQUIRED MEMBERS --- */
 
@@ -217,12 +224,14 @@ public:
 
     LAYOUT_TILED_INLINE_FUNCTION
     static constexpr auto tile_size() noexcept -> index_type {
-      return (index_type{1} * ... * static_cast<index_type>(TileExtents));
+      return static_cast<index_type>((index_type{1} * ... * static_cast<index_type>(TileExtents)));
     }
 
     LAYOUT_TILED_INLINE_FUNCTION
     constexpr auto ntiles_in_extent(rank_type ext) const noexcept -> index_type {
-      return extents_.extent(ext) / textent(ext) + index_type((extents_.extent(ext) % textent(ext)) != 0);
+      const auto e = extents_.extent(ext);
+      const auto t = textent(ext);
+      return static_cast<index_type>((e / t) + index_type{(e % t) != 0});
     }
     /* --- END PUBLIC HELPER MEMBERS --- */
 
@@ -230,32 +239,55 @@ public:
     /// Finds the starting offset of the tile in which the indexed element is located.
     template <class... Idxs>
     LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto tile_offset_outer(Idxs... idxs) const noexcept -> index_type {
-      auto idx_arr      = std::to_array({idxs...});
+      constexpr rank_type rank = extents_type::rank();
+      const std::array<index_type, rank> coords{
+        static_cast<index_type>(static_cast<index_type>(idxs) / static_cast<index_type>(TileExtents))...
+      };
       index_type offset = 0;
       index_type stride = 1;
-      for (rank_type i = 0; i < extents_type::rank(); ++i) {
-        offset += idx_arr[i] / textent(i) * stride;
-        stride *= ntiles_in_extent(i);
+      for (rank_type i = 0; i < rank; ++i) {
+        offset = static_cast<index_type>(offset + coords[i] * stride);
+        if (i + 1 < rank) {
+          stride = static_cast<index_type>(stride * ntiles_in_extent(i));
+        }
       }
-      return offset * tile_size();
+      return static_cast<index_type>(offset * tile_size());
     }
 
     /// Finds the offset of the indexed element within a tile.
     template <class... Idxs>
     LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto tile_offset_inner(Idxs... idxs) const noexcept -> index_type {
-      auto idx_arr      = std::to_array({idxs...});
+      constexpr rank_type rank = extents_type::rank();
+      const std::array<index_type, rank> coords{
+        static_cast<index_type>(static_cast<index_type>(idxs) % static_cast<index_type>(TileExtents))...
+      };
       index_type offset = 0;
       index_type stride = 1;
-      for (rank_type i = 0; i < extents_type::rank(); ++i) {
-        offset += idx_arr[i] % textent(i) * stride;
-        stride *= textent(i);
+      for (rank_type i = 0; i < rank; ++i) {
+        offset = static_cast<index_type>(offset + coords[i] * stride);
+        if (i + 1 < rank) {
+          stride = static_cast<index_type>(stride * textent(i));
+        }
       }
       return offset;
     }
     /* --- END HELPER MEMBERS --- */
 
   private:
-    extents_type extents_;
+    template <size_t... Is, class... Idxs>
+    LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto
+    eval_offset_impl(std::index_sequence<Is...>, Idxs&&... idxs) const noexcept -> index_type {
+      return eval_converted_offset(
+        detail::convert_and_check_idx<index_type>(extents_.extent(Is), std::forward<Idxs>(idxs))...
+      );
+    }
+
+    template <class... Idxs>
+    LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto eval_converted_offset(Idxs... idxs) const noexcept -> index_type {
+      return static_cast<index_type>(tile_offset_outer(idxs...) + tile_offset_inner(idxs...));
+    }
+
+    [[no_unique_address]] extents_type extents_{};
   };
 };
 
