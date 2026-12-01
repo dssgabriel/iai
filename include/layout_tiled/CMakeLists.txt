@@ -14,7 +14,7 @@ target_sources(
     FILE_SET layout_tiled_detail_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
-    FILES detail/common.hpp detail/macros.hpp
+    FILES detail/basic_tiled_mapping.hpp detail/common.hpp detail/macros.hpp
 )
 target_compile_definitions(
   layout_tiled
