@@ -30,6 +30,8 @@ using mapping_type = LAYOUT_TILED_TEST_POLICY<1, 1>::mapping<std::extents<int, 5
 using mapping_type = LAYOUT_TILED_TEST_POLICY<50'000, 50'000>::mapping<std::extents<int, 0, 50'000>>;
 #elif LAYOUT_TILED_TEST_INVARIANT == 3
 using mapping_type = LAYOUT_TILED_TEST_POLICY<2, 2>::mapping<std::extents<std::int8_t, 1, 127>>;
+#elif LAYOUT_TILED_TEST_INVARIANT == 4
+using mapping_type = LAYOUT_TILED_TEST_POLICY<2, 3>::mapping<std::extents<int, 5, std::dynamic_extent>>;
 #else
 #error "Unknown invariant selected for static invariant test"
 #endif

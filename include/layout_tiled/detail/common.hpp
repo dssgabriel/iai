@@ -8,8 +8,8 @@
 #include <cassert>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <version>
@@ -24,6 +24,7 @@
 
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN) || (defined(__cpp_lib_submdspan) && __cpp_lib_submdspan >= 202603L)
 #define LAYOUT_TILED_HAS_SUBMDSPAN
+#include <tuple>
 #endif
 
 namespace layout_tiled::detail {
@@ -43,16 +44,35 @@ concept extents_specialization = is_extents_v<T>;
 template <class T>
 concept standard_order_layout = std::same_as<T, std::layout_left> || std::same_as<T, std::layout_right>;
 
+template <class T>
+concept character_type = std::same_as<T, char> || std::same_as<T, wchar_t> || std::same_as<T, char8_t>
+                         || std::same_as<T, char16_t> || std::same_as<T, char32_t>;
+
 template <std::integral IdxType, class From>
   requires std::integral<From>
-LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto is_idx_in_extent(IdxType extent, From value) noexcept -> bool {
-  return std::cmp_greater_equal(value, 0) && std::cmp_less(value, extent);
+LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto is_idx_in_extent(IdxType extent, From value) noexcept -> bool {
+  if constexpr (std::same_as<From, bool>) {
+    return extent > IdxType{0} && (!value || extent > IdxType{1});
+  } else if constexpr (character_type<From>) {
+    if constexpr (std::is_signed_v<From>) {
+      if (value < From{0}) {
+        return false;
+      }
+      const auto v = static_cast<std::uintmax_t>(static_cast<std::make_unsigned_t<From>>(value));
+      return std::cmp_less(v, extent);
+    } else {
+      const auto v = static_cast<std::uintmax_t>(value);
+      return std::cmp_less(v, extent);
+    }
+  } else {
+    return std::cmp_greater_equal(value, 0) && std::cmp_less(value, extent);
+  }
 }
 
 template <class IndexType, std::integral IdxType, class From>
   requires index_convertible<From, IndexType>
-LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto convert_and_check_idx(IdxType extent, From&& value) noexcept
-  -> IndexType {
+LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto
+convert_and_check_idx([[maybe_unused]] IdxType extent, From&& value) noexcept -> IndexType {
   if constexpr (std::integral<std::remove_cvref_t<From>>) {
     assert("layout_tiled: out of bounds indexing" && is_idx_in_extent(extent, value));
     return static_cast<IndexType>(value);
@@ -81,59 +101,65 @@ is_md_idx_in_span([[maybe_unused]] std::index_sequence<Idxs...> _, const Extents
 
 template <class IndexType, size_t... TileExtents>
 consteval auto tile_size_is_representable() noexcept -> bool {
-  size_t product           = 1;
-  constexpr auto max_index = static_cast<size_t>((std::numeric_limits<IndexType>::max)());
+  using wide_t             = std::common_type_t<size_t, std::make_unsigned_t<IndexType>>;
+  wide_t product           = 1;
+  constexpr auto max_index = static_cast<wide_t>((std::numeric_limits<IndexType>::max)());
   for (const size_t extent : std::array<size_t, sizeof...(TileExtents)>{TileExtents...}) {
-    if (extent > max_index / product) {
+    const auto ext = static_cast<wide_t>(extent);
+    if (ext > max_index / product) {
       return false;
     }
-    product *= extent;
+    product *= ext;
   }
   return true;
 }
+
+template <class E, size_t... Exts>
+inline constexpr std::array<E, sizeof...(Exts)> fwd_prod_table_v = []() consteval -> std::array<E, sizeof...(Exts)> {
+  constexpr std::array<size_t, sizeof...(Exts)> extents{Exts...};
+  std::array<E, sizeof...(Exts)> result{};
+  E product = 1;
+  for (size_t k = 0; k < sizeof...(Exts); ++k) {
+    result[k] = product;
+    if (k + 1 < sizeof...(Exts)) {
+      product = static_cast<E>(product * static_cast<E>(extents[k]));
+    }
+  }
+  return result;
+}
+();
+
+template <class E, size_t... Exts>
+inline constexpr std::array<E, sizeof...(Exts)> rev_prod_table_v = []() consteval -> std::array<E, sizeof...(Exts)> {
+  constexpr std::array<size_t, sizeof...(Exts)> extents{Exts...};
+  std::array<E, sizeof...(Exts)> result{};
+  E product = 1;
+  for (size_t k = sizeof...(Exts); k > 0; --k) {
+    result[k - 1] = product;
+    if (k > 1) {
+      product = static_cast<E>(product * static_cast<E>(extents[k - 1]));
+    }
+  }
+  return result;
+}
+();
 
 /// If `i > 0`, returns the product of extents up to `i` for all `k` in [0, i), otherwise 1.
 ///
 /// Precondition: `i < sizeof...(Exts)`
 template <class E, size_t... Exts>
-LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto fwd_prod_of_extents(size_t i) noexcept -> E {
-  constexpr auto table = []() consteval -> std::array<E, sizeof...(Exts)> {
-    constexpr std::array<size_t, sizeof...(Exts)> extents{Exts...};
-    std::array<E, sizeof...(Exts)> result{};
-    E product = 1;
-    for (size_t k = 0; k < sizeof...(Exts); ++k) {
-      result[k] = product;
-      if (k + 1 < sizeof...(Exts)) {
-        product = static_cast<E>(product * static_cast<E>(extents[k]));
-      }
-    }
-    return result;
-  }
-  ();
+LAYOUT_TILED_INLINE_FUNCTION constexpr auto fwd_prod_of_extents(size_t i) noexcept -> E {
   assert(i < sizeof...(Exts));
-  return table[i];
+  return fwd_prod_table_v<E, Exts...>[i];
 }
 
 /// If `i + 1 < sizeof...(Exts)`, returns the product of extents for all `k` in [i+1, sizeof...(Exts)), otherwise 1.
 ///
 /// Precondition: `i < sizeof...(Exts)`
 template <class E, size_t... Exts>
-LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto rev_prod_of_extents(size_t i) noexcept -> E {
-  constexpr auto table = []() consteval -> std::array<E, sizeof...(Exts)> {
-    constexpr std::array<size_t, sizeof...(Exts)> extents{Exts...};
-    std::array<E, sizeof...(Exts)> result{};
-    E product = 1;
-    for (size_t k = sizeof...(Exts); k > 0; --k) {
-      result[k - 1] = product;
-      if (k > 1) {
-        product = static_cast<E>(product * static_cast<E>(extents[k - 1]));
-      }
-    }
-    return result;
-  }
-  ();
+LAYOUT_TILED_INLINE_FUNCTION constexpr auto rev_prod_of_extents(size_t i) noexcept -> E {
   assert(i < sizeof...(Exts));
-  return table[i];
+  return rev_prod_table_v<E, Exts...>[i];
 }
 
 #if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
