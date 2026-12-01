@@ -148,4 +148,44 @@ TEST(common, direct_constructor_rejects_nondivisible_extents) {
   EXPECT_DEATH(construct_nondivisible_extents<layout_tiled::layout_rtl>(), "tile_extents_are_multiples_of_extents");
   EXPECT_DEATH(construct_nondivisible_extents<layout_tiled::layout_rtr>(), "tile_extents_are_multiples_of_extents");
 }
+
+TEST(common, out_of_bounds_truncating_and_negative_indices_rejected) {
+  using u8_extents_t = std::dextents<std::uint8_t, 2>;
+  using u8_mapping_t = layout_tiled::layout_rtr<2, 3>::mapping<u8_extents_t>;
+  const u8_mapping_t m_u8(u8_extents_t(4, 6));
+  EXPECT_DEATH(static_cast<void>(m_u8(256, 0)), "out of bounds");
+
+  using sz_extents_t = std::dextents<size_t, 2>;
+  using sz_mapping_t = layout_tiled::layout_ltl<2, 3>::mapping<sz_extents_t>;
+  const sz_mapping_t m_sz(sz_extents_t(4, 6));
+  EXPECT_DEATH(static_cast<void>(m_sz(-1, 0)), "out of bounds");
+}
 #endif
+
+TEST(common, narrow_and_signed_index_types) {
+  auto check_narrow = []<template <size_t...> class Layout>() -> void {
+    using i8_ext_t  = std::dextents<std::int8_t, 2>;
+    using u8_ext_t  = std::dextents<std::uint8_t, 2>;
+    using int_ext_t = std::dextents<int, 2>;
+
+    const typename Layout<2, 3>::template mapping<i8_ext_t> m_i8(i8_ext_t(4, 6));
+    const typename Layout<2, 3>::template mapping<u8_ext_t> m_u8(u8_ext_t(4, 6));
+    const typename Layout<2, 3>::template mapping<int_ext_t> m_int(int_ext_t(4, 6));
+
+    EXPECT_GT(m_int.stride(0), 0);
+    EXPECT_GT(m_int.stride(1), 0);
+    EXPECT_GT(m_i8.stride(0), std::int8_t{0});
+    EXPECT_GT(m_u8.stride(1), std::uint8_t{0});
+
+    for (std::int8_t i = 0; i < 4; ++i) {
+      for (std::int8_t j = 0; j < 6; ++j) {
+        EXPECT_EQ(static_cast<int>(m_i8(i, j)), m_int(i, j));
+        EXPECT_EQ(static_cast<int>(m_u8(static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(j))), m_int(i, j));
+      }
+    }
+  };
+  check_narrow.template operator()<layout_tiled::layout_ltl>();
+  check_narrow.template operator()<layout_tiled::layout_ltr>();
+  check_narrow.template operator()<layout_tiled::layout_rtl>();
+  check_narrow.template operator()<layout_tiled::layout_rtr>();
+}

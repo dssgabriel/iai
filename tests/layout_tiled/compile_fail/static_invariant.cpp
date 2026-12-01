@@ -1,10 +1,12 @@
 // tests/layout_tiled/compile_fail/static_invariant.cpp -*-C++-*-
 // SPDX-License-Identifier: Apache-2.0
 
+#include <cstdint>
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_ltr.hpp>
 #include <layout_tiled/layout_rtl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
+#include <layout_tiled/layout_tiled_strided.hpp>
 
 #if LAYOUT_TILED_TEST_LAYOUT == 0
 #define LAYOUT_TILED_TEST_POLICY layout_tiled::layout_ltl
@@ -14,6 +16,8 @@
 #define LAYOUT_TILED_TEST_POLICY layout_tiled::layout_rtl
 #elif LAYOUT_TILED_TEST_LAYOUT == 3
 #define LAYOUT_TILED_TEST_POLICY layout_tiled::layout_rtr
+#elif LAYOUT_TILED_TEST_LAYOUT == 4
+#define LAYOUT_TILED_TEST_POLICY layout_tiled::layout_tiled_strided
 #else
 #error "Unknown layout selected for static invariant test"
 #endif
@@ -24,6 +28,8 @@ using mapping_type = LAYOUT_TILED_TEST_POLICY<2, 3>::mapping<std::extents<int, 5
 using mapping_type = LAYOUT_TILED_TEST_POLICY<1, 1>::mapping<std::extents<int, 50'000, 50'000>>;
 #elif LAYOUT_TILED_TEST_INVARIANT == 2
 using mapping_type = LAYOUT_TILED_TEST_POLICY<50'000, 50'000>::mapping<std::extents<int, 0, 50'000>>;
+#elif LAYOUT_TILED_TEST_INVARIANT == 3
+using mapping_type = LAYOUT_TILED_TEST_POLICY<2, 2>::mapping<std::extents<std::int8_t, 1, 127>>;
 #else
 #error "Unknown invariant selected for static invariant test"
 #endif
