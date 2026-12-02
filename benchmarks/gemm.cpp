@@ -3,6 +3,8 @@
 
 #include <getopt.h>
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cstddef>
@@ -17,7 +19,6 @@
 #include <string>
 
 #include <fmt/core.h>
-#include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
@@ -36,13 +37,12 @@ using Exts = std::dextents<size_t, 2>;
 constexpr size_t TILE_L1 = 32;
 constexpr size_t TILE_L2 = 128;
 
+namespace {
+
 struct Config {
   std::uint64_t n_ = 512;
-  std::uint64_t t_ = TILE_L1;
   std::string output_;
 };
-
-namespace {
 
 template <class MdSpanA, class MdSpanB, class MdSpanC>
   requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
@@ -56,25 +56,31 @@ auto naive(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   const size_t O = A.extent(1);
 
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp parallel for collapse(2) schedule(static)
+#pragma omp parallel for schedule(static)
 #endif
   for (size_t i = 0; i < M; ++i) {
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
     for (size_t j = 0; j < N; ++j) {
-      Type acc = 0.0;
+      C[i, j] = 0.0;
+    }
+    for (size_t k = 0; k < O; ++k) {
+      const Type a = A[i, k];
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
-      for (size_t k = 0; k < O; ++k) {
-        acc += A[i, k] * B[k, j];
+      for (size_t j = 0; j < N; ++j) {
+        C[i, j] += a * B[k, j];
       }
-      C[i, j] = acc;
     }
   }
 }
 
 template <size_t TM, size_t TN, size_t TO, class MdSpanA, class MdSpanB, class MdSpanC>
-  requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
-auto cache_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+  requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC> && IsLayoutRight<MdSpanA>
+           && IsLayoutRight<MdSpanB> && IsLayoutRight<MdSpanC>
+auto loop_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   assert(A.extent(1) == B.extent(0));
   assert(A.extent(0) == C.extent(0));
   assert(B.extent(1) == C.extent(1));
@@ -87,18 +93,28 @@ auto cache_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t x = 0; x < M; x += TM) {
+    const size_t i_end = std::min(x + TM, M);
     for (size_t y = 0; y < N; y += TN) {
-      for (size_t z = 0; z < O; z += TO) {
-        for (size_t i = x; i < std::min(x + TM, M); ++i) {
-          for (size_t j = y; j < std::min(y + TN, N); ++j) {
-            Type acc = 0.0;
+      const size_t j_end = std::min(y + TN, N);
+      for (size_t i = x; i < i_end; ++i) {
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
-            for (size_t k = z; k < std::min(z + TO, O); ++k) {
-              acc += A[i, k] * B[k, j];
+        for (size_t j = y; j < j_end; ++j) {
+          C[i, j] = 0.0;
+        }
+      }
+      for (size_t z = 0; z < O; z += TO) {
+        const size_t k_end = std::min(z + TO, O);
+        for (size_t i = x; i < i_end; ++i) {
+          for (size_t k = z; k < k_end; ++k) {
+            const Type a = A[i, k];
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+            for (size_t j = y; j < j_end; ++j) {
+              C[i, j] += a * B[k, j];
             }
-            C[i, j] += acc;
           }
         }
       }
@@ -108,91 +124,11 @@ auto cache_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
 
 template <size_t TM, size_t TN, size_t TO, class MdSpanA, class MdSpanB, class MdSpanC>
   requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
-auto manual_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
-  assert(A.extent(1) == B.extent(0));
-  assert(A.extent(0) == C.extent(0));
-  assert(B.extent(1) == C.extent(1));
+auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+  static_assert(std::is_same_v<typename MdSpanA::layout_type, layout_tiled::layout_rtr<TM, TO>>);
+  static_assert(std::is_same_v<typename MdSpanB::layout_type, layout_tiled::layout_rtr<TO, TN>>);
+  static_assert(std::is_same_v<typename MdSpanC::layout_type, layout_tiled::layout_rtr<TM, TN>>);
 
-  const size_t M = A.extent(0);
-  const size_t N = B.extent(1);
-  const size_t O = A.extent(1);
-
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (size_t x = 0; x < M; x += TM) {
-    const size_t tx = std::min(TM, M - x);
-    for (size_t y = 0; y < N; y += TN) {
-      double* tC      = C.data_handle() + C.mapping().tile_offset_outer(x, y);
-      const size_t ty = std::min(TN, N - y);
-      for (size_t z = 0; z < O; z += TO) {
-        const size_t tz  = std::min(TO, O - z);
-        const double* tA = A.data_handle() + A.mapping().tile_offset_outer(x, z);
-        const double* tB = B.data_handle() + B.mapping().tile_offset_outer(z, y);
-        for (size_t i = 0; i < tx; ++i) {
-          size_t A_inoff = i * TO;
-          size_t C_inoff = i * TN;
-          for (size_t j = 0; j < ty; ++j) {
-            Type acc = 0.0;
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp simd
-#endif
-            for (size_t k = 0; k < tz; ++k) {
-              acc += tA[A_inoff + k] * tB[k * TN + j];
-            }
-            tC[C_inoff + j] += acc;
-          }
-        }
-      }
-    }
-  }
-}
-
-template <class MdSpanA, class MdSpanB, class MdSpanC>
-  requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
-auto manual_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C, size_t TM, size_t TN, size_t TO) -> void {
-  assert(A.extent(1) == B.extent(0));
-  assert(A.extent(0) == C.extent(0));
-  assert(B.extent(1) == C.extent(1));
-
-  const size_t M = A.extent(0);
-  const size_t N = B.extent(1);
-  const size_t O = A.extent(1);
-
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (size_t x = 0; x < M; x += TM) {
-    const size_t tx = std::min(TM, M - x);
-    for (size_t y = 0; y < N; y += TN) {
-      double* tC      = C.data_handle() + C.mapping().tile_offset_outer(x, y);
-      const size_t ty = std::min(TN, N - y);
-      for (size_t z = 0; z < O; z += TO) {
-        const size_t tz  = std::min(TO, O - z);
-        const double* tA = A.data_handle() + A.mapping().tile_offset_outer(x, z);
-        const double* tB = B.data_handle() + B.mapping().tile_offset_outer(z, y);
-        for (size_t i = 0; i < tx; ++i) {
-          size_t A_inoff = i * TO;
-          size_t C_inoff = i * TN;
-          for (size_t j = 0; j < ty; ++j) {
-            Type acc = 0.0;
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp simd
-#endif
-            for (size_t k = 0; k < tz; ++k) {
-              acc += tA[A_inoff + k] * tB[k * TN + j];
-            }
-            tC[C_inoff + j] += acc;
-          }
-        }
-      }
-    }
-  }
-}
-
-template <size_t TM, size_t TN, size_t TO, class MdSpanA, class MdSpanB, class MdSpanC>
-  requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
-auto manual_blocked_tiled_subview(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   assert(A.extent(1) == B.extent(0));
   assert(A.extent(0) == C.extent(0));
   assert(B.extent(1) == C.extent(1));
@@ -209,62 +145,31 @@ auto manual_blocked_tiled_subview(const MdSpanA A, const MdSpanB B, MdSpanC C) -
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t x = 0; x < M; x += TM) {
+    const size_t tx = std::min(TM, M - x);
     for (size_t y = 0; y < N; y += TN) {
-      auto tC = CTile(C.data_handle() + C.mapping().tile_offset_outer(x, y));
-      for (size_t z = 0; z < O; z += TO) {
-        const auto tA = ATile(A.data_handle() + A.mapping().tile_offset_outer(x, z));
-        const auto tB = BTile(B.data_handle() + B.mapping().tile_offset_outer(z, y));
-        for (size_t i = 0; i < std::min(TM, M - x); ++i) {
-          for (size_t j = 0; j < std::min(TN, N - y); ++j) {
-            Type acc = 0.0;
+      const size_t ty = std::min(TN, N - y);
+      auto tC         = CTile(C.accessor().offset(C.data_handle(), C.mapping().tile_offset_outer(x, y)));
+      for (size_t i = 0; i < tx; ++i) {
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
-            for (size_t k = 0; k < std::min(TO, O - z); ++k) {
-              acc += tA[i, k] * tB[k, j];
-            }
-            tC[i, j] += acc;
-          }
+        for (size_t j = 0; j < ty; ++j) {
+          tC[i, j] = 0.0;
         }
       }
-    }
-  }
-}
-
-template <size_t TM, size_t TN, size_t TO, class MdSpanA, class MdSpanB, class MdSpanC>
-  requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
-auto manual_blocked_tiled_subview_BLTL(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
-  assert(A.extent(1) == B.extent(0));
-  assert(A.extent(0) == C.extent(0));
-  assert(B.extent(1) == C.extent(1));
-
-  using ATile = std::mdspan<Type, std::extents<size_t, TM, TO>, std::layout_right>;
-  using BTile = std::mdspan<Type, std::extents<size_t, TO, TN>, std::layout_left>;
-  using CTile = std::mdspan<Type, std::extents<size_t, TM, TN>, std::layout_right>;
-
-  const size_t M = A.extent(0);
-  const size_t N = B.extent(1);
-  const size_t O = A.extent(1);
-
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp parallel for schedule(static)
-#endif
-  for (size_t x = 0; x < M; x += TM) {
-    for (size_t y = 0; y < N; y += TN) {
-      auto tC = CTile(C.data_handle() + C.mapping().tile_offset_outer(x, y));
       for (size_t z = 0; z < O; z += TO) {
-        const auto tA = ATile(A.data_handle() + A.mapping().tile_offset_outer(x, z));
-        const auto tB = BTile(B.data_handle() + B.mapping().tile_offset_outer(z, y));
-        for (size_t i = 0; i < std::min(TM, M - x); ++i) {
-          for (size_t j = 0; j < std::min(TN, N - y); ++j) {
-            Type acc = 0.0;
+        const size_t tz = std::min(TO, O - z);
+        const auto tA   = ATile(A.accessor().offset(A.data_handle(), A.mapping().tile_offset_outer(x, z)));
+        const auto tB   = BTile(B.accessor().offset(B.data_handle(), B.mapping().tile_offset_outer(z, y)));
+        for (size_t i = 0; i < tx; ++i) {
+          for (size_t k = 0; k < tz; ++k) {
+            const Type a = tA[i, k];
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
-            for (size_t k = 0; k < std::min(TO, O - z); ++k) {
-              acc += tA[i, k] * tB[k, j];
+            for (size_t j = 0; j < ty; ++j) {
+              tC[i, j] += a * tB[k, j];
             }
-            tC[i, j] += acc;
           }
         }
       }
@@ -317,85 +222,68 @@ auto run_bench(const Config& cfg) -> int {
   auto rA = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto rB = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto rC = MemorySlice<Type>(cfg.n_ * cfg.n_);
-  auto lB = MemorySlice<Type>(cfg.n_ * cfg.n_);
   // Tiled layout matrices (L1 tiles)
   auto trA_l1 = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto trB_l1 = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto trC_l1 = MemorySlice<Type>(cfg.n_ * cfg.n_);
-  auto tlB_l1 = MemorySlice<Type>(cfg.n_ * cfg.n_);
   // Tiled layout matrices (L2 tiles)
   auto trA_l2 = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto trB_l2 = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto trC_l2 = MemorySlice<Type>(cfg.n_ * cfg.n_);
-  auto tlB_l2 = MemorySlice<Type>(cfg.n_ * cfg.n_);
 
-  // Associated MDSPANs
+  // Associated mdspans
   auto mrA     = std::mdspan<Type, Exts>(rA.get(), cfg.n_, cfg.n_);
   auto mrB     = std::mdspan<Type, Exts>(rB.get(), cfg.n_, cfg.n_);
   auto mrC     = std::mdspan<Type, Exts>(rC.get(), cfg.n_, cfg.n_);
-  auto mlB     = std::mdspan<Type, Exts, std::layout_left>(lB.get(), cfg.n_, cfg.n_);
   auto mtrA_l1 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L1, TILE_L1>>(trA_l1.get(), cfg.n_, cfg.n_);
   auto mtrB_l1 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L1, TILE_L1>>(trB_l1.get(), cfg.n_, cfg.n_);
   auto mtrC_l1 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L1, TILE_L1>>(trC_l1.get(), cfg.n_, cfg.n_);
-  auto mtlB_l1 = std::mdspan<Type, Exts, layout_tiled::layout_ltl<TILE_L1, TILE_L1>>(tlB_l1.get(), cfg.n_, cfg.n_);
   auto mtrA_l2 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(trA_l2.get(), cfg.n_, cfg.n_);
   auto mtrB_l2 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(trB_l2.get(), cfg.n_, cfg.n_);
   auto mtrC_l2 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(trC_l2.get(), cfg.n_, cfg.n_);
-  auto mtlB_l2 = std::mdspan<Type, Exts, layout_tiled::layout_ltl<TILE_L2, TILE_L2>>(tlB_l2.get(), cfg.n_, cfg.n_);
 
-  // Matrix initializations
-  ankerl::nanobench::Rng rng_naive(42);
-  benchmark_utils::fill_2d_uniform01(mrA, rng_naive);
-  benchmark_utils::fill_2d_uniform01(mrB, rng_naive);
-  benchmark_utils::fill_2d_uniform01(mlB, rng_naive);
+  // Matrix initializations (parallel first-touch when OpenMP is enabled)
+  ankerl::nanobench::Rng rng(42);
+  benchmark_utils::fill_2d_uniform01(mrA, rng);
+  benchmark_utils::fill_2d_uniform01(mrB, rng);
+  benchmark_utils::fill_zeroes(mrC);
   benchmark_utils::fill_2d_copy(mtrA_l1, mrA);
   benchmark_utils::fill_2d_copy(mtrB_l1, mrB);
-  benchmark_utils::fill_2d_copy(mtlB_l1, mlB);
+  benchmark_utils::fill_zeroes(mtrC_l1);
   benchmark_utils::fill_2d_copy(mtrA_l2, mrA);
   benchmark_utils::fill_2d_copy(mtrB_l2, mrB);
-  benchmark_utils::fill_2d_copy(mtlB_l2, mlB);
+  benchmark_utils::fill_zeroes(mtrC_l2);
 
 #if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
-  // Checks
   const auto n       = static_cast<double>(cfg.n_);
   const double big_o = 2.0 * n * n * n;
   int res            = 0;
 
   naive(mrA, mrB, mrC);
-  double ref = benchmark_utils::l2_norm(mrC);
-  benchmark_utils::fill_zeroes(mrC);
+  const double ref = benchmark_utils::l2_norm(mrC);
 
-  cache_blocked<TILE_L1, TILE_L1, TILE_L1>(mrA, mrB, mrC);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mrC), "R_cb-L1", big_o);
-  benchmark_utils::fill_zeroes(mrC);
-  cache_blocked<TILE_L2, TILE_L2, TILE_L2>(mrA, mrB, mrC);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mrC), "R_cb-L2", big_o);
-  benchmark_utils::fill_zeroes(mrC);
+#if defined(LAYOUT_TILED_BENCH_ENABLE_BLAS)
+  blas(mrA, mrB, mrC);
+  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mrC), "BLAS-R", big_o);
+#endif
+
+  loop_blocked<TILE_L1, TILE_L1, TILE_L1>(mrA, mrB, mrC);
+  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mrC), "LB-R-L1", big_o);
+  loop_blocked<TILE_L2, TILE_L2, TILE_L2>(mrA, mrB, mrC);
+  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mrC), "LB-R-L2", big_o);
 
   naive(mtrA_l1, mtrB_l1, mtrC_l1);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "RTR-L1_naive", big_o);
-  benchmark_utils::fill_zeroes(mtrC_l1);
+  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "N-RTR-L1", big_o);
   naive(mtrA_l2, mtrB_l2, mtrC_l2);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "RTR-L2_naive", big_o);
-  benchmark_utils::fill_zeroes(mtrC_l2);
+  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "N-RTR-L2", big_o);
 
-  manual_blocked_tiled<TILE_L1, TILE_L1, TILE_L1>(mtrA_l1, mtrB_l1, mtrC_l1);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "RTR-L1_mbt", big_o);
-  benchmark_utils::fill_zeroes(mtrC_l1);
-  manual_blocked_tiled<TILE_L2, TILE_L2, TILE_L2>(mtrA_l2, mtrB_l2, mtrC_l2);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "RTR-L2_mbt", big_o);
-  benchmark_utils::fill_zeroes(mtrC_l2);
-
-  manual_blocked_tiled_subview<TILE_L1, TILE_L1, TILE_L1>(mtrA_l1, mtrB_l1, mtrC_l1);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "RTR-L1_mbtsv", big_o);
-  benchmark_utils::fill_zeroes(mtrC_l1);
-  manual_blocked_tiled_subview<TILE_L2, TILE_L2, TILE_L2>(mtrA_l2, mtrB_l2, mtrC_l2);
-  res = benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "RTR-L2_mbtsv", big_o);
-  benchmark_utils::fill_zeroes(mtrC_l2);
+  loop_blocked_tiled<TILE_L1, TILE_L1, TILE_L1>(mtrA_l1, mtrB_l1, mtrC_l1);
+  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "LB-RTR-L1", big_o);
+  loop_blocked_tiled<TILE_L2, TILE_L2, TILE_L2>(mtrA_l2, mtrB_l2, mtrC_l2);
+  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "LB-RTR-L2", big_o);
 
   return res;
 #else
-  // Benchmarks
   ankerl::nanobench::Bench bs;
   bs.output(nullptr);
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
@@ -410,46 +298,17 @@ auto run_bench(const Config& cfg) -> int {
     out_stream = &file_stream;
   }
 
-  bs.run("R naive", [&]() { naive(mrA, mrB, mrC); });
-  bs.run("R_BL naive", [&]() { naive(mrA, mlB, mrC); });
+  bs.run("N-R", [&]() -> void { naive(mrA, mrB, mrC); });
 #if defined(LAYOUT_TILED_BENCH_ENABLE_BLAS)
-  bs.run("R blas", [&]() { blas(mrA, mrB, mrC); });
+  bs.run("BLAS-R", [&]() -> void { blas(mrA, mrB, mrC); });
 #endif
+  bs.run("LB-R-L1", [&]() -> void { loop_blocked<TILE_L1, TILE_L1, TILE_L1>(mrA, mrB, mrC); });
+  bs.run("LB-R-L2", [&]() -> void { loop_blocked<TILE_L2, TILE_L2, TILE_L2>(mrA, mrB, mrC); });
+  bs.run("N-RTR-L1", [&]() -> void { naive(mtrA_l1, mtrB_l1, mtrC_l1); });
+  bs.run("N-RTR-L2", [&]() -> void { naive(mtrA_l2, mtrB_l2, mtrC_l2); });
+  bs.run("LB-RTR-L1", [&]() -> void { loop_blocked_tiled<TILE_L1, TILE_L1, TILE_L1>(mtrA_l1, mtrB_l1, mtrC_l1); });
+  bs.run("LB-RTR-L2", [&]() -> void { loop_blocked_tiled<TILE_L2, TILE_L2, TILE_L2>(mtrA_l2, mtrB_l2, mtrC_l2); });
 
-  bs.run(fmt::format("R cb-{0}x{0}", TILE_L1), [&]() { cache_blocked<TILE_L1, TILE_L1, TILE_L1>(mrA, mrB, mrC); });
-  bs.run(fmt::format("R cb-{0}x{0}", TILE_L2), [&]() { cache_blocked<TILE_L2, TILE_L2, TILE_L2>(mrA, mrB, mrC); });
-  bs.run(fmt::format("R_BL cb-{0}x{0}", TILE_L1), [&]() { cache_blocked<TILE_L1, TILE_L1, TILE_L1>(mrA, mlB, mrC); });
-  bs.run(fmt::format("R_BL cb-{0}x{0}", TILE_L2), [&]() { cache_blocked<TILE_L2, TILE_L2, TILE_L2>(mrA, mlB, mrC); });
-
-  bs.run(fmt::format("RTR-{0}x{0} naive", TILE_L1), [&]() { naive(mtrA_l1, mtrB_l1, mtrC_l1); });
-  bs.run(fmt::format("RTR-{0}x{0} naive", TILE_L2), [&]() { naive(mtrA_l2, mtrB_l2, mtrC_l2); });
-  bs.run(fmt::format("RTR_BLTL-{0}x{0} naive", TILE_L1), [&]() { naive(mtrA_l1, mtlB_l1, mtrC_l1); });
-  bs.run(fmt::format("RTR_BLTL-{0}x{0} naive", TILE_L2), [&]() { naive(mtrA_l2, mtlB_l2, mtrC_l2); });
-
-  bs.run(fmt::format("RTR-{0}x{0} mbt", TILE_L1), [&]() {
-    manual_blocked_tiled<TILE_L1, TILE_L1, TILE_L1>(mtrA_l1, mtrB_l1, mtrC_l1);
-  });
-  bs.run(fmt::format("RTR-{0}x{0} mbt", TILE_L2), [&]() {
-    manual_blocked_tiled<TILE_L2, TILE_L2, TILE_L2>(mtrA_l2, mtrB_l2, mtrC_l2);
-  });
-  bs.run(fmt::format("RTR-{0}x{0} mbt (runtime)", cfg.t_), [&]() {
-    manual_blocked_tiled(mtrA_l1, mtrB_l1, mtrC_l1, cfg.t_, cfg.t_, cfg.t_);
-  });
-
-  bs.run(fmt::format("RTR-{0}x{0} mbtsv", TILE_L1), [&]() {
-    manual_blocked_tiled_subview<TILE_L1, TILE_L1, TILE_L1>(mtrA_l1, mtrB_l1, mtrC_l1);
-  });
-  bs.run(fmt::format("RTR-{0}x{0} mbtsv", TILE_L2), [&]() {
-    manual_blocked_tiled_subview<TILE_L2, TILE_L2, TILE_L2>(mtrA_l2, mtrB_l2, mtrC_l2);
-  });
-  bs.run(fmt::format("RTR_BLTL-{0}x{0} mbtsv", TILE_L1), [&]() {
-    manual_blocked_tiled_subview_BLTL<TILE_L1, TILE_L1, TILE_L1>(mtrA_l1, mtlB_l1, mtrC_l1);
-  });
-  bs.run(fmt::format("RTR_BLTL-{0}x{0} mbtsv", TILE_L2), [&]() {
-    manual_blocked_tiled_subview_BLTL<TILE_L2, TILE_L2, TILE_L2>(mtrA_l2, mtlB_l2, mtrC_l2);
-  });
-
-  // Output
   bs.render(ankerl::nanobench::templates::csv(), *out_stream);
   file_stream.close();
 
@@ -464,33 +323,24 @@ auto main(int argc, char* argv[]) -> int {
                                 "Usage: layout_tiled.benchmarks.gemm [OPTIONS]\n\n"
                                 "Options:\n"
                                 "  -n, --size <SIZE>             Matrix size [default: 512]\n"
-                                "  -t, --tile <SIZE>             Tile size [default: 32]\n"
                                 "  -o, --output <FILENAME>       Output file name\n"
                                 "  -h, --help                    Show this help\n";
 
-  static struct option long_options[] = {
+  static constexpr std::array<option, 4> long_options{{
     {.name = "size", .has_arg = required_argument, .flag = nullptr, .val = 'n'},
-    {.name = "tile", .has_arg = required_argument, .flag = nullptr, .val = 't'},
     {.name = "output", .has_arg = required_argument, .flag = nullptr, .val = 'o'},
     {.name = "help", .has_arg = no_argument, .flag = nullptr, .val = 'h'},
-    {.name = nullptr, .has_arg = 0, .flag = nullptr, .val = 0}
-  };
+    {.name = nullptr, .has_arg = 0, .flag = nullptr, .val = 0},
+  }};
 
   Config cfg;
   int opt{};
-  while ((opt = getopt_long(argc, argv, "n:t:o:h", static_cast<const struct option*>(long_options), nullptr)) != -1) {
+  while ((opt = getopt_long(argc, argv, "n:o:h", long_options.data(), nullptr)) != -1) {
     switch (opt) {
     case 'n':
       cfg.n_ = std::stoul(optarg);
       if (0 == cfg.n_) {
         fmt::println(stderr, "error: matrix size must be a positive integer (got {})", optarg);
-        return 1;
-      }
-      break;
-    case 't':
-      cfg.t_ = std::stoul(optarg);
-      if (0 == cfg.t_) {
-        fmt::println(stderr, "error: tile size must be a positive integer (got {})", optarg);
         return 1;
       }
       break;
@@ -504,6 +354,17 @@ auto main(int argc, char* argv[]) -> int {
       fmt::print("{}", HELP_MSG);
       return 1;
     }
+  }
+
+  if (0 != cfg.n_ % TILE_L1 || 0 != cfg.n_ % TILE_L2) {
+    fmt::println(
+      stderr,
+      "error: matrix size must be divisible by the tile extents {} and {} (got {})",
+      TILE_L1,
+      TILE_L2,
+      cfg.n_
+    );
+    return 1;
   }
 
   return run_bench(cfg);
