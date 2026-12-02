@@ -31,9 +31,6 @@ class layout_tiled_strided;
 
 namespace detail {
 
-template <class T>
-concept standard_order_layout = std::same_as<T, std::layout_left> || std::same_as<T, std::layout_right>;
-
 template <class Mapping>
 concept tiled_mapping = requires(const Mapping& m, typename Mapping::rank_type r) {
   typename Mapping::extents_type;

@@ -40,6 +40,9 @@ inline constexpr bool is_extents_v<std::extents<IndexType, Extents...>> = true;
 template <class T>
 concept extents_specialization = is_extents_v<T>;
 
+template <class T>
+concept standard_order_layout = std::same_as<T, std::layout_left> || std::same_as<T, std::layout_right>;
+
 template <std::integral IdxType, class From>
   requires std::integral<From>
 LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto is_idx_in_extent(IdxType extent, From value) noexcept -> bool {
