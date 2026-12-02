@@ -4,7 +4,6 @@
 #ifndef INCLUDED_LAYOUT_TILED_LAYOUT_TILED_STRIDED
 #define INCLUDED_LAYOUT_TILED_LAYOUT_TILED_STRIDED
 
-#include <algorithm>
 #include <array>
 #include <cassert>
 #include <concepts>
@@ -44,9 +43,20 @@ concept tiled_mapping = requires(const Mapping& m, typename Mapping::rank_type r
   { m.ntiles_in_extent(r) } -> std::same_as<typename Mapping::index_type>;
 };
 
+template <size_t... TileExtents>
+consteval auto max_tile_extent() noexcept -> size_t {
+  size_t max_tile = 0;
+  for (const size_t t : std::array<size_t, sizeof...(TileExtents)>{TileExtents...}) {
+    if (t > max_tile) {
+      max_tile = t;
+    }
+  }
+  return max_tile;
+}
+
 template <class IndexType, size_t... TileExtents>
 consteval auto select_compact_tile_offset_type() noexcept {
-  constexpr size_t max_tile = (std::max)({TileExtents...});
+  constexpr size_t max_tile = max_tile_extent<TileExtents...>();
   if constexpr (max_tile <= 256) {
     return std::uint8_t{};
   } else if constexpr (max_tile <= 65536 && sizeof(std::uint16_t) <= sizeof(IndexType)) {
@@ -306,23 +316,46 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr auto compute_base_raw_params(const Mappin
   }();
 
   constexpr std::array<size_t, rank> tile_extents{TileExtents...};
-  index_type outer = Mapping::tile_size();
   if constexpr (std::same_as<typename Mapping::outer_layout_type, std::layout_left>) {
+    constexpr auto suffix_tiles = []() consteval -> std::array<index_type, rank> {
+      constexpr std::array<size_t, rank> ts{TileExtents...};
+      std::array<index_type, rank> res{};
+      index_type prod = 1;
+      for (size_t r = rank; r > 0; --r) {
+        prod       = static_cast<index_type>(prod * static_cast<index_type>(ts[r - 1]));
+        res[r - 1] = prod;
+      }
+      return res;
+    }();
+    index_type prefix_ext = 1;
     for (size_t r = 0; r < rank; ++r) {
       const auto inner     = inner_strides[r];
+      const auto outer     = static_cast<index_type>(prefix_ext * suffix_tiles[r]);
       params.elem_steps[r] = inner;
       params.tile_jumps[r] = static_cast<index_type>(outer - static_cast<index_type>(tile_extents[r]) * inner);
       if (r + 1 < rank) {
-        outer = static_cast<index_type>(outer * src.ntiles_in_extent(static_cast<rank_type>(r)));
+        prefix_ext = static_cast<index_type>(prefix_ext * src.extents().extent(static_cast<rank_type>(r)));
       }
     }
   } else {
+    constexpr auto prefix_tiles = []() consteval -> std::array<index_type, rank> {
+      constexpr std::array<size_t, rank> ts{TileExtents...};
+      std::array<index_type, rank> res{};
+      index_type prod = 1;
+      for (size_t r = 0; r < rank; ++r) {
+        prod   = static_cast<index_type>(prod * static_cast<index_type>(ts[r]));
+        res[r] = prod;
+      }
+      return res;
+    }();
+    index_type suffix_ext = 1;
     for (size_t r = rank; r > 0; --r) {
       const auto inner         = inner_strides[r - 1];
+      const auto outer         = static_cast<index_type>(suffix_ext * prefix_tiles[r - 1]);
       params.elem_steps[r - 1] = inner;
       params.tile_jumps[r - 1] = static_cast<index_type>(outer - static_cast<index_type>(tile_extents[r - 1]) * inner);
       if (r > 1) {
-        outer = static_cast<index_type>(outer * src.ntiles_in_extent(static_cast<rank_type>(r - 1)));
+        suffix_ext = static_cast<index_type>(suffix_ext * src.extents().extent(static_cast<rank_type>(r - 1)));
       }
     }
   }
@@ -620,13 +653,11 @@ public:
     }
 
     /* --- REQUIRED LAYOUT MAPPING MEMBERS --- */
-    LAYOUT_TILED_INLINE_FUNCTION
-    [[nodiscard]] constexpr auto extents() const noexcept -> const extents_type& {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto extents() const noexcept -> const extents_type& {
       return extents_;
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    [[nodiscard]] constexpr auto required_span_size() const noexcept -> index_type {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto required_span_size() const noexcept -> index_type {
       if (empty()) {
         return index_type{0};
       }
@@ -635,7 +666,7 @@ public:
 
     template <class... SubIdxs>
       requires (rank_ == sizeof...(SubIdxs)) && (detail::index_convertible<SubIdxs, index_type> && ...)
-    LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto operator()(SubIdxs... sub_idxs) const noexcept -> index_type {
+    LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto operator()(SubIdxs... sub_idxs) const noexcept -> index_type {
       return eval_offset_impl(std::make_index_sequence<rank_>(), std::move(sub_idxs)...);
     }
 
@@ -660,8 +691,7 @@ public:
       return true;
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    [[nodiscard]] constexpr auto is_exhaustive() const noexcept -> bool {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto is_exhaustive() const noexcept -> bool {
       if (empty()) {
         return true;
       }
@@ -672,8 +702,7 @@ public:
       return static_cast<index_type>(max_offset_impl(std::make_index_sequence<rank_>()) + index_type{1}) == domain;
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    [[nodiscard]] constexpr auto is_strided() const noexcept -> bool {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto is_strided() const noexcept -> bool {
       if (empty()) {
         return true;
       }
@@ -685,8 +714,7 @@ public:
       return true;
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    [[nodiscard]] constexpr auto stride(rank_type r) const noexcept -> index_type {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto stride(rank_type r) const noexcept -> index_type {
       assert(is_strided());
       assert(r < rank_);
       if (empty()) {
@@ -729,23 +757,23 @@ public:
     /* --- PUBLIC HELPER MEMBERS --- */
     LAYOUT_TILED_INLINE_FUNCTION
     static constexpr auto textents() noexcept -> std::array<index_type, sizeof...(TileExtents)> {
-      return {static_cast<index_type>(TileExtents)...};
+      return textents_;
     }
 
     LAYOUT_TILED_INLINE_FUNCTION
     static constexpr auto textent(rank_type i) noexcept -> index_type {
       assert(i < rank_);
-      constexpr auto tiles = textents();
-      return tiles[static_cast<size_t>(i)];
+      return textents_[static_cast<size_t>(i)];
     }
 
   private:
+    static constexpr std::array<index_type, rank_> textents_{static_cast<index_type>(TileExtents)...};
     template <size_t... OtherTiles, class OtherMapping>
     friend LAYOUT_TILED_INLINE_FUNCTION constexpr auto detail::extract_raw_params(const OtherMapping&) noexcept
       -> detail::raw_tiled_params<typename OtherMapping::index_type, OtherMapping::extents_type::rank()>;
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    [[nodiscard]] constexpr auto to_raw_params() const noexcept -> detail::raw_tiled_params<index_type, rank_> {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto to_raw_params() const noexcept
+      -> detail::raw_tiled_params<index_type, rank_> {
       detail::raw_tiled_params<index_type, rank_> raw{};
       for (size_t r = 0; r < rank_; ++r) {
         raw.tile_offsets[r]  = static_cast<index_type>(tile_offsets_[r]);
@@ -792,9 +820,10 @@ public:
       for (size_t r = rank_; r > 0; --r) {
         outer_strides[r - 1] = outer;
         if (r > 1) {
-          const auto ext    = extents_.extent(static_cast<rank_type>(r - 1));
-          const auto t      = static_cast<index_type>(tiles[r - 1]);
-          const auto ntiles = static_cast<index_type>((ext / t) + index_type{(ext % t) != 0});
+          using uindex_t    = std::make_unsigned_t<index_type>;
+          const auto ext    = static_cast<uindex_t>(extents_.extent(static_cast<rank_type>(r - 1)));
+          const auto t      = static_cast<uindex_t>(tiles[r - 1]);
+          const auto ntiles = static_cast<index_type>((ext / t) + uindex_t{(ext % t) != 0});
           outer             = static_cast<index_type>(outer * ntiles);
         }
       }
@@ -838,21 +867,26 @@ public:
     }
 
     template <size_t Dim>
-    LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto dim_offset(index_type idx) const noexcept -> index_type {
+    [[nodiscard]] LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto dim_offset(index_type idx) const noexcept
+      -> index_type {
+      using uindex_t = std::make_unsigned_t<index_type>;
+      const auto u   = static_cast<uindex_t>(idx);
       if constexpr (TileExtents...[Dim] == 1) {
-        return static_cast<index_type>(idx * elem_steps_[Dim]);
+        return static_cast<index_type>(u * static_cast<uindex_t>(elem_steps_[Dim]));
       } else {
-        constexpr auto tile_ext = static_cast<index_type>(TileExtents...[Dim]);
-        const auto pos          = static_cast<index_type>(
-          static_cast<index_type>(tile_offsets_[Dim]) + idx * static_cast<index_type>(slice_strides_[Dim])
+        constexpr auto tile_ext = static_cast<uindex_t>(TileExtents...[Dim]);
+        const auto pos          = static_cast<uindex_t>(
+          static_cast<uindex_t>(tile_offsets_[Dim]) + u * static_cast<uindex_t>(slice_strides_[Dim])
         );
-        const auto tile_idx = static_cast<index_type>(pos / tile_ext);
-        return static_cast<index_type>(tile_idx * tile_jumps_[Dim] + idx * elem_steps_[Dim]);
+        const auto tile_idx = static_cast<uindex_t>(pos / tile_ext);
+        return static_cast<index_type>(
+          tile_idx * static_cast<uindex_t>(tile_jumps_[Dim]) + u * static_cast<uindex_t>(elem_steps_[Dim])
+        );
       }
     }
 
     template <size_t... Is, class... SubIdxs>
-    LAYOUT_TILED_IMPL_HOST_DEVICE constexpr auto
+    LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto
     eval_offset_impl(std::index_sequence<Is...>, SubIdxs&&... sub_idxs) const noexcept -> index_type {
       return static_cast<index_type>((
         dim_offset<Is>(detail::convert_and_check_idx<index_type>(extents_.extent(Is), std::forward<SubIdxs>(sub_idxs)))
@@ -861,13 +895,12 @@ public:
     }
 
     template <size_t... Is>
-    LAYOUT_TILED_INLINE_FUNCTION constexpr auto max_offset_impl(std::index_sequence<Is...>) const noexcept
-      -> index_type {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto
+    max_offset_impl(std::index_sequence<Is...>) const noexcept -> index_type {
       return static_cast<index_type>((dim_offset<Is>(static_cast<index_type>(extents_.extent(Is) - 1)) + ...));
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    [[nodiscard]] constexpr auto empty() const noexcept -> bool {
+    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto empty() const noexcept -> bool {
       return detail::extents_empty(extents_);
     }
 

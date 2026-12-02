@@ -46,6 +46,7 @@ foreach(layout RANGE 0 3)
   expect_static_invariant_failure(${layout} 0 "all static extents must be multiples")
   expect_static_invariant_failure(${layout} 1 "product of static extents must be representable")
   expect_static_invariant_failure(${layout} 2 "tile size must be representable")
+  expect_static_invariant_failure(${layout} 4 "all static extents must be multiples")
 endforeach()
 
 if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN OR LAYOUT_TILED_HAVE_STD_SUBMDSPAN)
