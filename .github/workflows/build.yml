@@ -26,7 +26,7 @@ jobs:
       examples: ${{ steps.filter.outputs.examples }}
       benchmarks: ${{ steps.filter.outputs.benchmarks }}
     steps:
-    - uses: dorny/paths-filter@v3
+    - uses: dorny/paths-filter@v4.0.3
       id: filter
       with:
         filters: |
@@ -54,10 +54,10 @@ jobs:
         build_type: [Debug, Release]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Get CMake & Ninja
-        uses: lukka/get-cmake@latest
+        uses: lukka/get-cmake@v4.5.1
         with:
           cmakeVersion: "~3.31.0"
           ninjaVersion: "^1.12.1"
@@ -83,10 +83,10 @@ jobs:
         build_type: [Debug, Release]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Get CMake & Ninja
-        uses: lukka/get-cmake@latest
+        uses: lukka/get-cmake@v4.5.1
         with:
           cmakeVersion: "~3.31.0"
           ninjaVersion: "^1.12.1"
@@ -110,10 +110,10 @@ jobs:
         benchmark: [{ name: gemm, args: "-n 256" }, { name: stencil_2d, args: "-n 512"}, { name: stencil_3d, args: "-n 64" }]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Get CMake & Ninja
-        uses: lukka/get-cmake@latest
+        uses: lukka/get-cmake@v4.5.1
         with:
           cmakeVersion: "~3.31.0"
           ninjaVersion: "^1.12.1"
@@ -154,10 +154,10 @@ jobs:
       fail-fast: false
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Get CMake & Ninja
-        uses: lukka/get-cmake@latest
+        uses: lukka/get-cmake@v4.5.1
         with:
           cmakeVersion: "~3.31.0"
           ninjaVersion: "^1.12.1"
