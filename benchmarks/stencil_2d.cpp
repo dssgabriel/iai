@@ -3,7 +3,10 @@
 
 #include <getopt.h>
 
+#include <algorithm>
+#include <array>
 #include <cassert>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -14,10 +17,14 @@
 #endif
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include <fmt/core.h>
+#include <iai/stencil.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
@@ -30,29 +37,18 @@ using namespace std::chrono_literals;
 using Type = double;
 using Exts = std::dextents<size_t, 2>;
 
+namespace {
+
 constexpr size_t TILE_L1 = 64;
 constexpr size_t TILE_L2 = 256;
 constexpr size_t DELTA   = 1;
 
 struct Config {
   std::uint64_t n_ = 512;
-  std::uint64_t t_ = 64;
   std::uint64_t d_ = 1;
   std::string output_;
+  std::string implementation_ = "all";
 };
-
-namespace {
-
-template <class MdSpan>
-concept HasInnerLayout = requires { typename MdSpan::mapping_type::inner_layout_type; };
-
-template <class MdSpan>
-concept HasRightInnerLayout
-  = HasInnerLayout<MdSpan> && std::is_same_v<typename MdSpan::mapping_type::inner_layout_type, std::layout_right>;
-
-template <class MdSpan, class Extents>
-using InnerTileMdSpan
-  = std::mdspan<typename MdSpan::value_type, Extents, typename MdSpan::mapping_type::inner_layout_type>;
 
 template <class MdSpanIn, class MdSpanOut>
   requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
@@ -79,8 +75,8 @@ auto naive(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
 }
 
 template <size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
-  requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
-auto cache_blocked(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
+  requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut> && IsLayoutRight<MdSpanIn> && IsLayoutRight<MdSpanOut>
+auto loop_blocked(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   assert(in.extent(0) == out.extent(0));
   assert(in.extent(1) == out.extent(1));
   assert(D != 0);
@@ -89,40 +85,17 @@ auto cache_blocked(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t N = out.extent(1);
 
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t x = D; x < M - D; x += TM) {
     for (size_t y = D; y < N - D; y += TN) {
-      for (size_t i = x; i < std::min(x + TM, M - D); ++i) {
-        for (size_t j = y; j < std::min(y + TN, N - D); ++j) {
-          // clang-format off
-          out[i, j] =              in[i-D, j] +
-                      in[i, j-D] + in[  i, j] + in[i, j+D] +
-                                   in[i+D, j];
-          // clang-format on
-        }
-      }
-    }
-  }
-}
-
-template <class MdSpanIn, class MdSpanOut>
-  requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
-auto cache_blocked(MdSpanIn in, MdSpanOut out, size_t TM, size_t TN, size_t D = DELTA) -> void {
-  assert(in.extent(0) == out.extent(0));
-  assert(in.extent(1) == out.extent(1));
-  assert(D != 0);
-
-  const size_t M = out.extent(0);
-  const size_t N = out.extent(1);
-
+      const size_t i_end = std::min(x + TM, M - D);
+      const size_t j_end = std::min(y + TN, N - D);
+      for (size_t i = x; i < i_end; ++i) {
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
-#pragma omp parallel for schedule(static)
+#pragma omp simd
 #endif
-  for (size_t x = D; x < M - D; x += TM) {
-    for (size_t y = D; y < N - D; y += TN) {
-      for (size_t i = x; i < std::min(x + TM, M - D); ++i) {
-        for (size_t j = y; j < std::min(y + TN, N - D); ++j) {
+        for (size_t j = y; j < j_end; ++j) {
           // clang-format off
           out[i, j] =              in[i-D, j] +
                       in[i, j-D] + in[  i, j] + in[i, j+D] +
@@ -135,15 +108,16 @@ auto cache_blocked(MdSpanIn in, MdSpanOut out, size_t TM, size_t TN, size_t D = 
 }
 
 template <size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
-  requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut> && HasRightInnerLayout<MdSpanIn>
-           && HasRightInnerLayout<MdSpanOut>
-auto data_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
+  requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
+auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
+  static_assert(std::is_same_v<typename MdSpanIn::layout_type, layout_tiled::layout_rtr<TM, TN>>);
+  static_assert(std::is_same_v<typename MdSpanOut::layout_type, layout_tiled::layout_rtr<TM, TN>>);
   assert(in.extent(0) == out.extent(0));
   assert(in.extent(1) == out.extent(1));
   assert(D != 0);
 
-  using InTile  = InnerTileMdSpan<MdSpanIn, std::extents<size_t, TM, TN>>;
-  using OutTile = InnerTileMdSpan<MdSpanOut, std::extents<size_t, TM, TN>>;
+  using InTile  = std::mdspan<Type, std::extents<size_t, TM, TN>, std::layout_right>;
+  using OutTile = std::mdspan<Type, std::extents<size_t, TM, TN>, std::layout_right>;
 
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
@@ -169,8 +143,8 @@ auto data_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
       const size_t lj_begin = gj_begin - y;
       const size_t lj_end   = gj_end - y;
 
-      const auto t_in = InTile(in.data_handle() + in.mapping().tile_offset_outer(x, y));
-      auto t_out      = OutTile(out.data_handle() + out.mapping().tile_offset_outer(x, y));
+      const auto t_in = InTile(in.accessor().offset(in.data_handle(), in.mapping().tile_offset_outer(x, y)));
+      auto t_out      = OutTile(out.accessor().offset(out.data_handle(), out.mapping().tile_offset_outer(x, y)));
 
       size_t fi_begin = 0;
       size_t fi_end   = 0;
@@ -184,16 +158,30 @@ auto data_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
       }
 
       for (size_t i = fi_begin; i < fi_end; ++i) {
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
         for (size_t j = fj_begin; j < fj_end; ++j) {
           t_out[i, j] = t_in[i - D, j] + t_in[i, j - D] + t_in[i, j] + t_in[i, j + D] + t_in[i + D, j];
         }
       }
 
-      const auto slow_point = [&](size_t i, size_t j) {
+      const auto slow_point = [&](size_t i, size_t j) -> void {
         const size_t gi = x + i;
         const size_t gj = y + j;
         out[gi, gj]     = in[gi - D, gj] + in[gi, gj - D] + in[gi, gj] + in[gi, gj + D] + in[gi + D, gj];
       };
+
+      // When the halo consumes the fast box, opposing edge bands overlap.
+      // Traverse the valid tile once instead of writing the overlap twice.
+      if (fi_begin >= fi_end || fj_begin >= fj_end) {
+        for (size_t i = li_begin; i < li_end; ++i) {
+          for (size_t j = lj_begin; j < lj_end; ++j) {
+            slow_point(i, j);
+          }
+        }
+        continue;
+      }
 
       for (size_t i = li_begin; i < std::min(li_end, fi_begin); ++i) {
         for (size_t j = lj_begin; j < lj_end; ++j) {
@@ -217,21 +205,54 @@ auto data_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   }
 }
 
-auto run_bench(const Config& cfg) -> int {
-  // Standard layout matrices
-  auto lr_in   = MemorySlice<Type>(cfg.n_ * cfg.n_);
-  auto lr_out  = MemorySlice<Type>(cfg.n_ * cfg.n_);
-  auto mlr_in  = std::mdspan<Type, Exts>(lr_in.get(), cfg.n_, cfg.n_);
-  auto mlr_out = std::mdspan<Type, Exts>(lr_out.get(), cfg.n_, cfg.n_);
+template <class MdSpanIn, class MdSpanOut>
+auto iai_stencil(MdSpanIn in, MdSpanOut out, size_t D) -> void {
+  constexpr size_t I = 0;
+  constexpr size_t J = 1;
+  const auto update  = [](auto& result, auto points) -> void {
+    auto [north, west, center, east, south] = points;
+    result                                  = north + west + center + east + south;
+  };
+  if (D == 1) {
+    constexpr auto cross = iai::neighborhood<I, J>(
+      iai::offsets<iai::offset<-1, 0>, iai::offset<0, -1>, iai::offset<0, 0>, iai::offset<0, 1>, iai::offset<1, 0>>
+    );
+    iai::stencil(iai::out<I, J>(out, Type{}), iai::in<I, J>(in), cross, update);
+  } else {
+    const auto delta = static_cast<std::ptrdiff_t>(D);
+    const auto cross = iai::neighborhood<I, J>({-delta, 0}, {0, -delta}, {0, 0}, {0, delta}, {delta, 0});
+    iai::stencil(iai::out<I, J>(out, Type{}), iai::in<I, J>(in), cross, update);
+  }
+}
 
-  // Tiled layout matrices
+auto run_bench(const Config& cfg) -> int {
+  constexpr std::array<std::string_view, 10> labels{
+    "N-R",
+    "LB-R-L1",
+    "LB-R-L2",
+    "N-RTR-L1",
+    "N-RTR-L2",
+    "LB-RTR-L1",
+    "LB-RTR-L2",
+    "IAI-R",
+    "IAI-RTR-L1",
+    "IAI-RTR-L2"
+  };
+  if (cfg.implementation_ != "all" && std::ranges::find(labels, cfg.implementation_) == labels.end()) {
+    fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
+    return 1;
+  }
+
+  auto lr_in       = MemorySlice<Type>(cfg.n_ * cfg.n_);
+  auto lr_out      = MemorySlice<Type>(cfg.n_ * cfg.n_);
+  auto mlr_in      = std::mdspan<Type, Exts>(lr_in.get(), cfg.n_, cfg.n_);
+  auto mlr_out     = std::mdspan<Type, Exts>(lr_out.get(), cfg.n_, cfg.n_);
   auto lrtr_l1_in  = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto lrtr_l1_out = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto mlrtr_l1_in
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L1, TILE_L1>>(lrtr_l1_in.get(), cfg.n_, cfg.n_);
   auto mlrtr_l1_out
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L1, TILE_L1>>(lrtr_l1_out.get(), cfg.n_, cfg.n_);
-
   auto lrtr_l2_in  = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto lrtr_l2_out = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto mlrtr_l2_in
@@ -239,69 +260,92 @@ auto run_bench(const Config& cfg) -> int {
   auto mlrtr_l2_out
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(lrtr_l2_out.get(), cfg.n_, cfg.n_);
 
-  // Initializations
-  auto rng_naive = ankerl::nanobench::Rng(42);
-  benchmark_utils::fill_2d_uniform01(mlr_in, rng_naive);
+#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#pragma omp parallel for collapse(2) schedule(static)
+#endif
+  for (size_t i = 0; i < cfg.n_; ++i) {
+    for (size_t j = 0; j < cfg.n_; ++j) {
+      const auto value = static_cast<int>((131 * (i % 257) + 17 * (j % 257)) % 257) - 128;
+      mlr_in[i, j]     = static_cast<Type>(value) / 128.0;
+    }
+  }
   benchmark_utils::fill_2d_copy(mlrtr_l1_in, mlr_in);
   benchmark_utils::fill_2d_copy(mlrtr_l2_in, mlr_in);
+  benchmark_utils::fill_zeroes(mlr_out);
+  benchmark_utils::fill_zeroes(mlrtr_l1_out);
+  benchmark_utils::fill_zeroes(mlrtr_l2_out);
 
 #if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
-  // Checks
-  const auto n       = static_cast<double>(cfg.n_);
-  const double big_o = 5.0 * n * n;
-  int res            = 0;
-
-  naive(mlr_in, mlr_out);
-  double ref = benchmark_utils::l2_norm(mlr_out);
-
-  cache_blocked<TILE_L1, TILE_L1>(mlr_in, mlr_out);
-  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mlr_out), "CB-IJ-SR-L1", big_o);
-  cache_blocked<TILE_L2, TILE_L2>(mlr_in, mlr_out);
-  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mlr_out), "CB-IJ-SR-L2", big_o);
-
-  naive(mlrtr_l1_in, mlrtr_l1_out);
-  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mlrtr_l1_out), "N-IJ-TR-L1", big_o);
-  naive(mlrtr_l2_in, mlrtr_l2_out);
-  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mlrtr_l2_out), "N-IJ-TR-L2", big_o);
-
-  data_tiled<TILE_L1, TILE_L1>(mlrtr_l1_in, mlrtr_l1_out);
-  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mlrtr_l1_out), "DT-IJ-TR-L1", big_o);
-  data_tiled<TILE_L2, TILE_L2>(mlrtr_l2_in, mlrtr_l2_out);
-  res |= benchmark_utils::check(ref, benchmark_utils::l2_norm(mlrtr_l2_out), "DT-IJ-TR-L2", big_o);
-
-  return res;
+  constexpr Type sentinel = -987654.5;
+  auto reference_storage  = MemorySlice<Type>(cfg.n_ * cfg.n_);
+  auto reference          = std::mdspan<Type, Exts>(reference_storage.get(), cfg.n_, cfg.n_);
+  std::fill_n(reference.data_handle(), reference.size(), sentinel);
+  naive(mlr_in, reference, cfg.d_);
+  int result          = 0;
+  const auto run_case = [&](std::string_view label, auto output, auto operation) -> void {
+    if (cfg.implementation_ != "all" && cfg.implementation_ != label) {
+      return;
+    }
+    std::fill_n(output.data_handle(), output.size(), sentinel);
+    operation();
+    for (size_t i = 0; i < cfg.n_; ++i) {
+      for (size_t j = 0; j < cfg.n_; ++j) {
+        if (output[i, j] != reference[i, j]) {
+          fmt::println(stderr, "error({}): [{},{}] expected {}, got {}", label, i, j, reference[i, j], output[i, j]);
+          result = 1;
+          return;
+        }
+      }
+    }
+    fmt::println(stderr, "{}: passed (n={}, delta={})", label, cfg.n_, cfg.d_);
+  };
 #else
-  // Benchmarks
   ankerl::nanobench::Bench bs;
-  bs.output(nullptr).timeUnit(1s, "s").relative(true);
+  bs.output(nullptr).timeUnit(1s, "s").relative(true).epochs(11).minEpochTime(50ms).warmup(3);
 #if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
   bs.title(fmt::format("{0}x{0} {1}C", cfg.n_, omp_get_max_threads()));
 #else
   bs.title(fmt::format("{0}x{0} 1C", cfg.n_));
 #endif
-  std::ostream* out_stream = &std::cout;
-  std::ofstream file_stream;
-  if (!cfg.output_.empty()) {
-    file_stream.open(cfg.output_, std::ios::app | std::ios::binary);
-    out_stream = &file_stream;
+  const auto run_case = [&](std::string_view label, auto, auto operation) -> void {
+    if (cfg.implementation_ == "all" || cfg.implementation_ == label) {
+      bs.run(std::string(label), operation);
+    }
+  };
+#endif
+
+  run_case("N-R", mlr_out, [&]() -> void { naive(mlr_in, mlr_out, cfg.d_); });
+  run_case("LB-R-L1", mlr_out, [&]() -> void { loop_blocked<TILE_L1, TILE_L1>(mlr_in, mlr_out, cfg.d_); });
+  run_case("LB-R-L2", mlr_out, [&]() -> void { loop_blocked<TILE_L2, TILE_L2>(mlr_in, mlr_out, cfg.d_); });
+  run_case("N-RTR-L1", mlrtr_l1_out, [&]() -> void { naive(mlrtr_l1_in, mlrtr_l1_out, cfg.d_); });
+  run_case("N-RTR-L2", mlrtr_l2_out, [&]() -> void { naive(mlrtr_l2_in, mlrtr_l2_out, cfg.d_); });
+  run_case("LB-RTR-L1", mlrtr_l1_out, [&]() -> void {
+    loop_blocked_tiled<TILE_L1, TILE_L1>(mlrtr_l1_in, mlrtr_l1_out, cfg.d_);
+  });
+  run_case("LB-RTR-L2", mlrtr_l2_out, [&]() -> void {
+    loop_blocked_tiled<TILE_L2, TILE_L2>(mlrtr_l2_in, mlrtr_l2_out, cfg.d_);
+  });
+  run_case("IAI-R", mlr_out, [&]() -> void { iai_stencil(mlr_in, mlr_out, cfg.d_); });
+  run_case("IAI-RTR-L1", mlrtr_l1_out, [&]() -> void { iai_stencil(mlrtr_l1_in, mlrtr_l1_out, cfg.d_); });
+  run_case("IAI-RTR-L2", mlrtr_l2_out, [&]() -> void { iai_stencil(mlrtr_l2_in, mlrtr_l2_out, cfg.d_); });
+
+#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+  return result;
+#else
+  if (cfg.output_.empty()) {
+    bs.render(ankerl::nanobench::templates::csv(), std::cout);
+  } else {
+    std::ofstream stream(cfg.output_, std::ios::app | std::ios::binary);
+    if (!stream) {
+      fmt::println(stderr, "error: cannot open output file '{}'", cfg.output_);
+      return 1;
+    }
+    bs.render(ankerl::nanobench::templates::csv(), stream);
+    if (!stream) {
+      fmt::println(stderr, "error: cannot write output file '{}'", cfg.output_);
+      return 1;
+    }
   }
-
-  bs.run("N-IJ-SR", [&]() { naive(mlr_in, mlr_out, cfg.d_); });
-
-  bs.run("CB-IJ-SR-L1", [&]() { cache_blocked<TILE_L1, TILE_L1>(mlr_in, mlr_out, cfg.d_); });
-  bs.run("CB-IJ-SR-L2", [&]() { cache_blocked<TILE_L2, TILE_L2>(mlr_in, mlr_out, cfg.d_); });
-  bs.run(fmt::format("CB-IJ-SR-B{}", cfg.t_), [&]() { cache_blocked(mlr_in, mlr_out, cfg.t_, cfg.t_, cfg.d_); });
-
-  bs.run("N-IJ-TR-L1", [&]() { naive(mlrtr_l1_in, mlrtr_l1_out, cfg.d_); });
-  bs.run("N-IJ-TR-L2", [&]() { naive(mlrtr_l2_in, mlrtr_l2_out, cfg.d_); });
-
-  bs.run("DT-IJ-TR-L1", [&]() { data_tiled<TILE_L1, TILE_L1>(mlrtr_l1_in, mlrtr_l1_out, cfg.d_); });
-  bs.run("DT-IJ-TR-L2", [&]() { data_tiled<TILE_L2, TILE_L2>(mlrtr_l2_in, mlrtr_l2_out, cfg.d_); });
-
-  // Output
-  bs.render(ankerl::nanobench::templates::csv(), *out_stream);
-  file_stream.close();
-
   return 0;
 #endif
 }
@@ -309,60 +353,57 @@ auto run_bench(const Config& cfg) -> int {
 } // namespace
 
 auto main(int argc, char* argv[]) -> int {
-  static std::string HELP_MSG = "Execute 2D stencil benchmark\n\n"
-                                "Usage: layout_tiled.benchmarks.stencil_2d [OPTIONS]\n\n"
-                                "Options:\n"
-                                "  -n, --size <SIZE>             Matrix size [default: 512]\n"
-                                "  -t, --tile <SIZE>             Tile size [default: 64]\n"
-                                "  -d, --delta <VAL>             Stencil delta (order) [default: 1]\n"
-                                "  -o, --output <FILENAME>       Output file name\n"
-                                "  -h, --help                    Show this help\n";
-
-  static struct option long_options[] = {
+  constexpr auto help = "Execute 2D stencil benchmark\n\n"
+                        "Usage: layout_tiled.benchmarks.stencil_2d [OPTIONS]\n\n"
+                        "  -n, --size <SIZE>             Matrix size, multiple of 256 [default: 512]\n"
+                        "  -d, --delta <VAL>             Cross displacement [default: 1]\n"
+                        "  -i, --implementation <NAME>   Variant name or all [default: all]\n"
+                        "  -o, --output <FILENAME>       Append CSV to file\n"
+                        "  -h, --help                    Show this help\n\n"
+                        "Variants: N-R, LB-R-L1, LB-R-L2, N-RTR-L1, N-RTR-L2,\n"
+                        "          LB-RTR-L1, LB-RTR-L2, IAI-R, IAI-RTR-L1, IAI-RTR-L2\n";
+  static constexpr std::array<option, 6> long_options{{
     {.name = "size", .has_arg = required_argument, .flag = nullptr, .val = 'n'},
-    {.name = "tile", .has_arg = required_argument, .flag = nullptr, .val = 't'},
+    {.name = "delta", .has_arg = required_argument, .flag = nullptr, .val = 'd'},
+    {.name = "implementation", .has_arg = required_argument, .flag = nullptr, .val = 'i'},
     {.name = "output", .has_arg = required_argument, .flag = nullptr, .val = 'o'},
     {.name = "help", .has_arg = no_argument, .flag = nullptr, .val = 'h'},
-    {.name = nullptr, .has_arg = 0, .flag = nullptr, .val = 0}
-  };
-
+    {.name = nullptr, .has_arg = 0, .flag = nullptr, .val = 0},
+  }};
   Config cfg;
   int opt{};
-  while ((opt = getopt_long(argc, argv, "n:t:d:o:h", static_cast<const struct option*>(long_options), nullptr))
-         != -1) {
+  while ((opt = getopt_long(argc, argv, "n:d:i:o:h", long_options.data(), nullptr)) != -1) {
     switch (opt) {
     case 'n':
-      cfg.n_ = std::stoul(optarg);
-      if (0 == cfg.n_) {
-        fmt::println(stderr, "error: matrix size must be positive (got {})", optarg);
+    case 'd': {
+      const std::string_view argument(optarg);
+      auto& value             = opt == 'n' ? cfg.n_ : cfg.d_;
+      const auto [end, error] = std::from_chars(argument.data(), argument.data() + argument.size(), value);
+      if (error != std::errc{} || end != argument.data() + argument.size() || value == 0) {
+        fmt::println(stderr, "error: -{} requires a positive integer (got '{}')", static_cast<char>(opt), argument);
         return 1;
       }
       break;
-    case 't':
-      cfg.t_ = std::stoul(optarg);
-      if (0 == cfg.t_) {
-        fmt::println(stderr, "error: tile size must be positive (got {})", optarg);
-        return 1;
-      }
-      break;
-    case 'd':
-      cfg.d_ = std::stoul(optarg);
-      if (0 == cfg.d_) {
-        fmt::println(stderr, "error: delta must be positive (got {})", optarg);
-        return 1;
-      }
+    }
+    case 'i':
+      cfg.implementation_ = optarg;
       break;
     case 'o':
       cfg.output_ = optarg;
       break;
     case 'h':
-      fmt::print("{}", HELP_MSG);
+      fmt::print("{}", help);
       return 0;
     default:
-      fmt::print("{}", HELP_MSG);
+      fmt::print(stderr, "{}", help);
       return 1;
     }
   }
-
+  if (optind != argc || cfg.n_ % TILE_L2 != 0 || cfg.d_ >= cfg.n_ || cfg.d_ >= cfg.n_ - cfg.d_
+      || cfg.d_ > static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max())
+      || cfg.n_ > std::numeric_limits<size_t>::max() / sizeof(Type) / cfg.n_) {
+    fmt::println(stderr, "error: size must fit storage and be divisible by 256; require 0 < 2*delta < size");
+    return 1;
+  }
   return run_bench(cfg);
 }
