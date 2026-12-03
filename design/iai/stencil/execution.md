@@ -187,8 +187,9 @@ not bound total compiler temporary liveness. The
 records the resulting width, stack-traffic and outer-stride limitations and
 controlled diagnostic probes; those probes have not changed the production policy.
 
-The subsequent vector-width pass adds an explicit
-`IAI_STENCIL_VECTOR_BITS` target hint while retaining the proven default width.
+The subsequent vector-width pass separates stencil vector width into
+`host_stencil_vector_policy::VECTOR_BYTES` (derived from target architecture
+detection by default, independently of reduction resource policies).
 Compiler preference must match the intended width to obtain the measured code
 generation. Reduction resources remain independent. Its compact-carry rewrite
 was rejected; the existing source-cache execution remains in production.

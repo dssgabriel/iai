@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#define IAI_EXPERIMENT_ENABLE_FOLDED_STENCIL 1 // NOLINT(cppcoreguidelines-macro-usage)
 #include <array>
 #include <bit>
 #include <cstring>
@@ -28,8 +27,23 @@
 #endif
 namespace iai::detail {
 template <>
+struct stencil_microtile_policy<1> {
+  static constexpr bool enabled = true;
+  static constexpr int mode     = 0;
+  static constexpr std::array<std::size_t, 1> shape{};
+  static constexpr std::size_t budget = 1024UL * 1024UL;
+};
+template <>
+struct stencil_microtile_policy<2> {
+  static constexpr bool enabled = true;
+  static constexpr int mode     = 0;
+  static constexpr std::array<std::size_t, 2> shape{};
+  static constexpr std::size_t budget = 1024UL * 1024UL;
+};
+template <>
 struct stencil_microtile_policy<3> {
-  static constexpr int mode = IAI_TEST_MODE;
+  static constexpr bool enabled = true;
+  static constexpr int mode     = IAI_TEST_MODE;
   static constexpr std::array<std::size_t, 3> shape{2, 3, 2};
   static constexpr std::size_t budget = 4096;
   static constexpr int assignment = IAI_TEST_ASSIGNMENT, kernel = IAI_TEST_KERNEL;

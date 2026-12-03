@@ -170,7 +170,8 @@ IAI_ALWAYS_INLINE void stencil_microtile_load_cache(
 // Offline controls use physical microtile counts, never logical elements.
 template <std::size_t Rank>
 struct stencil_microtile_policy {
-  static constexpr int mode = 0; // automatic, explicit streaming, explicit shape
+  static constexpr bool enabled = false;
+  static constexpr int mode     = 0; // automatic, explicit streaming, explicit shape
   static constexpr std::array<std::size_t, Rank> shape{};
   static constexpr std::size_t budget = 1024UL * 1024UL;
 };
@@ -181,6 +182,13 @@ struct stencil_microtile_policy {
 // Line helper inlining: kernel 1=outlined, 0=inlined.
 template <class Policy>
 struct stencil_microtile_controls {
+  static constexpr bool enabled = [] -> auto {
+    if constexpr (requires { Policy::enabled; }) {
+      return Policy::enabled;
+    } else {
+      return false;
+    }
+  }();
   static constexpr int assignment = [] -> auto {
     if constexpr (requires { Policy::assignment; }) {
       return Policy::assignment;
@@ -1222,10 +1230,10 @@ IAI_NOINLINE void stencil_microtile_block_kernel(
 // Eligibility and preparation never invoke user code or modify a destination.
 template <class Output, class Input, class Points>
 consteval auto stencil_use_microtiles() -> bool {
-#if defined(IAI_EXPERIMENT_ENABLE_FOLDED_STENCIL) && IAI_EXPERIMENT_ENABLE_FOLDED_STENCIL
-  if constexpr (stencil_microtile_eligible<Output, Input, Points>())
+  if constexpr (stencil_microtile_controls<stencil_microtile_policy<Points::rank>>::enabled
+                && stencil_microtile_eligible<Output, Input, Points>()) {
     return static_stencil_microtile_plan<Input, Points>.valid;
-#endif
+  }
   return false;
 }
 

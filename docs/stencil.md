@@ -158,14 +158,14 @@ metadata and source caches use fixed-size local storage, while static recipes
 use constexpr/static storage. User-provided element types, accessors and updaters,
 and the OpenMP runtime, may allocate as part of their own implementation.
 
-The experimental multidimensional microtile backend can be enabled with the
-target-wide definition `IAI_EXPERIMENT_ENABLE_FOLDED_STENCIL=1`. It treats
+The experimental multidimensional microtile backend is controlled internally via
+`iai::detail::stencil_microtile_policy<Rank>::enabled` (default `false`). It treats
 eligible small physical tiles as complete output batches, using compile-time
 source/lane recipes and portable compiler vectorization. Cache macroblocks group
 these physical microtiles into independent work regions; traversal follows the
 outer storage order, while lanes follow the inner order. It supports projected
 and raw operands, retains safe fallbacks, and makes no instruction-width or
-performance guarantee. It is disabled by default; see the
+performance guarantee. See the
 [balanced macroblock report](../benchmarks/reports/stencil/macroblock-balance-results.md)
 for measured behavior, limitations, and validation status.
 
@@ -175,7 +175,6 @@ blocking, output fragments and worker scheduling. Address regularity, fragment
 geometry and helper inlining should not be treated as interchangeable backends.
 Use stride-one or minimum nonzero stride with its operand/mapping level specified.
 See the [canonical Iai vocabulary](../design/iai/architecture.md#canonical-vocabulary-and-normative-language).
-The experimental build definition retains its historical `FOLDED` spelling.
 
 See [execution internals](../design/iai/stencil/execution.md) for implementation
 architecture, [design documentation](../design/README.md) for overall model notes,

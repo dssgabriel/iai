@@ -45,15 +45,7 @@ struct host_native_tiled_schedule_policy {
 // should match the compiler's vector-width preference; it does not guarantee
 // vectorization or available registers.
 struct host_stencil_vector_policy {
-#if defined(IAI_STENCIL_VECTOR_BITS)
-  static_assert(
-    IAI_STENCIL_VECTOR_BITS > 0 && IAI_STENCIL_VECTOR_BITS % 8 == 0,
-    "IAI_STENCIL_VECTOR_BITS must be a positive multiple of eight"
-  );
-  static constexpr std::size_t VECTOR_BYTES = IAI_STENCIL_VECTOR_BITS / 8;
-#else
   static constexpr std::size_t VECTOR_BYTES = host_native_tiled_schedule_policy::VECTOR_BYTES;
-#endif
   static constexpr std::size_t VECTOR_REGISTER_COUNT_HINT
     = host_native_tiled_schedule_policy::VECTOR_REGISTER_COUNT_HINT;
 };
