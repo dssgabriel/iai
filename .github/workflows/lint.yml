@@ -7,8 +7,28 @@ concurrency:
 on:
   push:
     branches: [ "main" ]
+    paths:
+      - 'include/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'benchmarks/**'
+      - '**/CMakeLists.txt'
+      - 'cmake/**'
+      - '.clang-tidy'
+      - '.clang-format'
+      - '.github/workflows/lint.yml'
   pull_request:
     branches: [ "main" ]
+    paths:
+      - 'include/**'
+      - 'tests/**'
+      - 'examples/**'
+      - 'benchmarks/**'
+      - '**/CMakeLists.txt'
+      - 'cmake/**'
+      - '.clang-tidy'
+      - '.clang-format'
+      - '.github/workflows/lint.yml'
 
 env:
   CC: clang
@@ -46,6 +66,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           version: 20
+          jobs: 0
           database: build
           ignore: build
           style: file
