@@ -381,10 +381,17 @@ TEST(common, narrow_and_signed_index_types) {
     const typename Layout<2, 3>::template mapping<u8_ext_t> m_u8(u8_ext_t(4, 6));
     const typename Layout<2, 3>::template mapping<int_ext_t> m_int(int_ext_t(4, 6));
 
-    EXPECT_GT(m_int.stride(0), 0);
-    EXPECT_GT(m_int.stride(1), 0);
-    EXPECT_GT(m_i8.stride(0), std::int8_t{0});
-    EXPECT_GT(m_u8.stride(1), std::uint8_t{0});
+    EXPECT_GT(m_int.tstride(0), 0);
+    EXPECT_GT(m_int.tstride(1), 0);
+    EXPECT_GT(m_i8.tstride(0), std::int8_t{0});
+    EXPECT_GT(m_u8.tstride(1), std::uint8_t{0});
+
+    const typename Layout<2, 3>::template mapping<i8_ext_t> s_i8(i8_ext_t(2, 3));
+    const typename Layout<2, 3>::template mapping<u8_ext_t> s_u8(u8_ext_t(2, 3));
+    EXPECT_TRUE(s_i8.is_strided());
+    EXPECT_TRUE(s_u8.is_strided());
+    EXPECT_GT(s_i8.stride(0), std::int8_t{0});
+    EXPECT_GT(s_u8.stride(1), std::uint8_t{0});
 
     for (std::int8_t i = 0; i < 4; ++i) {
       for (std::int8_t j = 0; j < 6; ++j) {
@@ -440,4 +447,129 @@ TEST(common, tile_offset_split_custom_and_bool_char_indices) {
   check_layout.template operator()<layout_tiled::layout_ltr>();
   check_layout.template operator()<layout_tiled::layout_rtl>();
   check_layout.template operator()<layout_tiled::layout_rtr>();
+}
+
+TEST(common, stridedness_and_global_stride_semantics) {
+  // Static is_always_strided() guarantees
+  static_assert(layout_tiled::layout_rtr<4>::mapping<std::dextents<size_t, 1>>::is_always_strided());
+  static_assert(layout_tiled::layout_ltl<4>::mapping<std::dextents<size_t, 1>>::is_always_strided());
+  static_assert(layout_tiled::layout_rtr<1, 1>::mapping<std::dextents<size_t, 2>>::is_always_strided());
+  static_assert(layout_tiled::layout_rtl<1, 1>::mapping<std::dextents<size_t, 2>>::is_always_strided());
+  static_assert(layout_tiled::layout_ltr<1, 1>::mapping<std::dextents<size_t, 2>>::is_always_strided());
+  static_assert(layout_tiled::layout_ltl<1, 1>::mapping<std::dextents<size_t, 2>>::is_always_strided());
+  static_assert(
+    layout_tiled::layout_rtr<2, 4>::mapping<std::extents<size_t, 0, std::dynamic_extent>>::is_always_strided()
+  );
+  static_assert(layout_tiled::layout_rtr<2, 4>::mapping<std::extents<size_t, 2, 4>>::is_always_strided());
+  static_assert(layout_tiled::layout_rtr<1, 4>::mapping<std::dextents<size_t, 2>>::is_always_strided());
+  static_assert(layout_tiled::layout_ltl<4, 1>::mapping<std::dextents<size_t, 2>>::is_always_strided());
+  static_assert(layout_tiled::layout_rtr<2, 4>::mapping<std::extents<size_t, 4, 4>>::is_always_strided());
+  static_assert(
+    !layout_tiled::layout_rtr<2, 4>::mapping<std::extents<size_t, 2, std::dynamic_extent>>::is_always_strided()
+  );
+  static_assert(
+    layout_tiled::layout_rtl<2, 4>::mapping<std::extents<size_t, 2, std::dynamic_extent>>::is_always_strided()
+  );
+  static_assert(!layout_tiled::layout_rtl<2, 4>::mapping<std::extents<size_t, 4, 4>>::is_always_strided());
+  static_assert(
+    layout_tiled::layout_ltr<2, 4>::mapping<std::extents<size_t, std::dynamic_extent, 4>>::is_always_strided()
+  );
+  static_assert(!layout_tiled::layout_ltr<2, 4>::mapping<std::extents<size_t, 2, 8>>::is_always_strided());
+  static_assert(
+    layout_tiled::layout_rtr<2, 1, 4>::mapping<std::extents<size_t, std::dynamic_extent, 1, 4>>::is_always_strided()
+  );
+  static_assert(!layout_tiled::layout_rtr<2, 1, 4>::mapping<
+                std::extents<size_t, std::dynamic_extent, std::dynamic_extent, 4>>::is_always_strided());
+
+  // Brute-force affine oracle for 2D mappings across all 4 layouts
+  auto check_2d_oracle = []<template <size_t...> class Layout, size_t T0, size_t T1>(size_t e0, size_t e1) -> void {
+    using ext_t = std::dextents<size_t, 2>;
+    const typename Layout<T0, T1>::template mapping<ext_t> m(ext_t(e0, e1));
+
+    bool oracle_strided = true;
+    if (e0 > 0 && e1 > 0) {
+      const size_t s0 = e0 > 1 ? m(1, 0) : 0;
+      const size_t s1 = e1 > 1 ? m(0, 1) : 0;
+      for (size_t i = 0; i < e0 && oracle_strided; ++i) {
+        for (size_t j = 0; j < e1 && oracle_strided; ++j) {
+          if (m(i, j) != i * s0 + j * s1) {
+            oracle_strided = false;
+          }
+        }
+      }
+    }
+
+    EXPECT_EQ(m.is_strided(), oracle_strided);
+    if (m.is_strided()) {
+      for (size_t i = 0; i < e0; ++i) {
+        for (size_t j = 0; j < e1; ++j) {
+          EXPECT_EQ(m(i, j), i * m.stride(0) + j * m.stride(1));
+        }
+      }
+    }
+  };
+
+  auto check_all_2d = [&]<template <size_t...> class Layout>() -> void {
+    for (size_t m0 : {0UL, 1UL, 2UL, 3UL}) {
+      for (size_t m1 : {0UL, 1UL, 2UL, 3UL}) {
+        check_2d_oracle.template operator()<Layout, 1, 1>(m0, m1);
+        check_2d_oracle.template operator()<Layout, 1, 3>(m0, m1 * 3);
+        check_2d_oracle.template operator()<Layout, 2, 1>(m0 * 2, m1);
+        check_2d_oracle.template operator()<Layout, 2, 3>(m0 * 2, m1 * 3);
+      }
+    }
+  };
+  check_all_2d.template operator()<layout_tiled::layout_ltl>();
+  check_all_2d.template operator()<layout_tiled::layout_ltr>();
+  check_all_2d.template operator()<layout_tiled::layout_rtl>();
+  check_all_2d.template operator()<layout_tiled::layout_rtr>();
+
+  // Brute-force affine oracle for 3D mappings across all 4 layouts
+  auto check_3d_oracle
+    = []<template <size_t...> class Layout, size_t T0, size_t T1, size_t T2>(size_t e0, size_t e1, size_t e2) -> void {
+    using ext_t = std::dextents<size_t, 3>;
+    const typename Layout<T0, T1, T2>::template mapping<ext_t> m(ext_t(e0, e1, e2));
+
+    bool oracle_strided = true;
+    if (e0 > 0 && e1 > 0 && e2 > 0) {
+      const size_t s0 = e0 > 1 ? m(1, 0, 0) : 0;
+      const size_t s1 = e1 > 1 ? m(0, 1, 0) : 0;
+      const size_t s2 = e2 > 1 ? m(0, 0, 1) : 0;
+      for (size_t i = 0; i < e0 && oracle_strided; ++i) {
+        for (size_t j = 0; j < e1 && oracle_strided; ++j) {
+          for (size_t k = 0; k < e2 && oracle_strided; ++k) {
+            if (m(i, j, k) != i * s0 + j * s1 + k * s2) {
+              oracle_strided = false;
+            }
+          }
+        }
+      }
+    }
+
+    EXPECT_EQ(m.is_strided(), oracle_strided);
+    if (m.is_strided()) {
+      for (size_t i = 0; i < e0; ++i) {
+        for (size_t j = 0; j < e1; ++j) {
+          for (size_t k = 0; k < e2; ++k) {
+            EXPECT_EQ(m(i, j, k), i * m.stride(0) + j * m.stride(1) + k * m.stride(2));
+          }
+        }
+      }
+    }
+  };
+
+  auto check_all_3d = [&]<template <size_t...> class Layout>() -> void {
+    for (size_t m0 : {1UL, 2UL}) {
+      for (size_t m1 : {1UL, 2UL}) {
+        for (size_t m2 : {1UL, 2UL}) {
+          check_3d_oracle.template operator()<Layout, 2, 1, 3>(m0 * 2, m1, m2 * 3);
+          check_3d_oracle.template operator()<Layout, 2, 3, 2>(m0 * 2, m1 * 3, m2 * 2);
+        }
+      }
+    }
+  };
+  check_all_3d.template operator()<layout_tiled::layout_ltl>();
+  check_all_3d.template operator()<layout_tiled::layout_ltr>();
+  check_all_3d.template operator()<layout_tiled::layout_rtl>();
+  check_all_3d.template operator()<layout_tiled::layout_rtr>();
 }

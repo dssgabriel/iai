@@ -65,10 +65,21 @@ public:
 
 private:
   static constexpr std::array<index_type, rank_> textents_{static_cast<index_type>(TileExtents)...};
+  static constexpr std::array<uindex_type, rank_> tstrides_ = []() consteval -> std::array<uindex_type, rank_> {
+    std::array<uindex_type, rank_> result{};
+    for (size_t d = 0; d < rank_; ++d) {
+      if constexpr (inner_left_) {
+        result[d] = static_cast<uindex_type>(fwd_prod_table_v<index_type, TileExtents...>[d]);
+      } else {
+        result[d] = static_cast<uindex_type>(rev_prod_table_v<index_type, TileExtents...>[d]);
+      }
+    }
+    return result;
+  }();
   static constexpr uindex_type tile_size_
     = static_cast<uindex_type>((uindex_type{1} * ... * static_cast<uindex_type>(TileExtents)));
 
-  static consteval auto outer_dim(size_t k) noexcept -> size_t {
+  IAI_HOST_DEVICE inline static constexpr auto outer_dim(size_t k) noexcept -> size_t {
     return outer_left_ ? (rank_ - 1 - k) : k;
   }
 
@@ -240,9 +251,35 @@ public:
     return true;
   }
 
-  /// Not always strided: stride is regular within tiles but changes at tile boundaries.
+  /// True when every valid extent instantiation of Extents is globally strided.
   IAI_HOST_DEVICE inline static constexpr auto is_always_strided() noexcept -> bool {
-    return false;
+    constexpr std::array<size_t, rank_> tiles{TileExtents...};
+    constexpr std::array<size_t, rank_> static_exts = []() consteval -> std::array<size_t, rank_> {
+      std::array<size_t, rank_> result{};
+      for (size_t d = 0; d < rank_; ++d) {
+        result[d] = extents_type::static_extent(d);
+      }
+      return result;
+    }();
+    for (size_t d = 0; d < rank_; ++d) {
+      if (static_exts[d] == 0) {
+        return true;
+      }
+    }
+    bool faster_all_single_tile = true;
+    for (size_t k = rank_; k > 0; --k) {
+      const size_t d           = outer_dim(k - 1);
+      const bool unit_tile     = (tiles[d] == 1);
+      const bool static_single = (static_exts[d] != std::dynamic_extent) && (static_exts[d] == tiles[d]);
+      const bool boundary_strided
+        = faster_all_single_tile
+          && (static_cast<uindex_type>(static_cast<uindex_type>(tiles[d]) * tstrides_[d]) == tile_size_);
+      if (!unit_tile && !static_single && !boundary_strided) {
+        return false;
+      }
+      faster_all_single_tile = faster_all_single_tile && static_single;
+    }
+    return true;
   }
 
   /// Always unique.
@@ -255,18 +292,55 @@ public:
     return true;
   }
 
-  /// Not strided: stride changes at tile boundaries.
-  IAI_HOST_DEVICE inline static constexpr auto is_strided() noexcept -> bool {
-    return false;
+  /// True when mapping(i...) == sum_r i_r * stride(r) over the entire domain.
+  [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_strided() const noexcept -> bool {
+    for (rank_type r = 0; r < static_cast<rank_type>(rank_); ++r) {
+      if (extents_.extent(r) == index_type{0}) {
+        return true;
+      }
+    }
+    constexpr std::array<size_t, rank_> tiles{TileExtents...};
+    bool faster_all_single_tile = true;
+    for (size_t k = rank_; k > 0; --k) {
+      const size_t d         = outer_dim(k - 1);
+      const auto ext         = static_cast<uindex_type>(extents_.extent(static_cast<rank_type>(d)));
+      const auto tile        = static_cast<uindex_type>(tiles[d]);
+      const bool unit_tile   = (tile == uindex_type{1});
+      const bool single_tile = (ext == tile);
+      const bool boundary_strided
+        = faster_all_single_tile && (static_cast<uindex_type>(tile * tstrides_[d]) == tile_size_);
+      if (!unit_tile && !single_tile && !boundary_strided) {
+        return false;
+      }
+      faster_all_single_tile = faster_all_single_tile && single_tile;
+    }
+    return true;
   }
 
-  /// Stride is the forward (for layout_left) or reverse (for layout_right) product of tile extents.
+  /// Global element stride along dimension r. Precondition: is_strided() && r < rank().
   [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto stride(rank_type r) const noexcept -> index_type {
-    if constexpr (inner_left_) {
-      return fwd_prod_of_extents<index_type, TileExtents...>(static_cast<size_t>(r));
-    } else {
-      return rev_prod_of_extents<index_type, TileExtents...>(static_cast<size_t>(r));
+    assert(is_strided());
+    assert(static_cast<size_t>(r) < rank_);
+    for (rank_type d = 0; d < static_cast<rank_type>(rank_); ++d) {
+      if (extents_.extent(d) == index_type{0}) {
+        return index_type{0};
+      }
     }
+    const auto dim = static_cast<size_t>(r);
+    if (textents_[dim] != index_type{1}) {
+      return static_cast<index_type>(tstrides_[dim]);
+    }
+    uindex_type outer_stride = tile_size_;
+    for (size_t k = rank_; k > 0; --k) {
+      const size_t d = outer_dim(k - 1);
+      if (d == dim) {
+        return static_cast<index_type>(outer_stride);
+      }
+      outer_stride = static_cast<uindex_type>(
+        outer_stride * static_cast<uindex_type>(ntiles_in_extent(static_cast<rank_type>(d)))
+      );
+    }
+    return static_cast<index_type>(outer_stride);
   }
   /* --- END REQUIRED MEMBERS --- */
 
@@ -278,6 +352,12 @@ public:
   IAI_HOST_DEVICE inline static constexpr auto textent(rank_type i) noexcept -> index_type {
     assert(static_cast<size_t>(i) < rank_);
     return textents_[static_cast<size_t>(i)];
+  }
+
+  /// Intra-tile element stride along dimension r.
+  [[nodiscard]] IAI_HOST_DEVICE inline static constexpr auto tstride(rank_type r) noexcept -> index_type {
+    assert(static_cast<size_t>(r) < rank_);
+    return static_cast<index_type>(tstrides_[static_cast<size_t>(r)]);
   }
 
   IAI_HOST_DEVICE inline static constexpr auto tile_size() noexcept -> index_type {
