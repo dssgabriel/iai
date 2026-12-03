@@ -1,0 +1,257 @@
+{
+  "version": 8,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 30,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "_base",
+      "hidden": true,
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "IAI_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "std",
+      "displayName": "Standard library <mdspan> (tests)",
+      "description": "Build unit tests using the compiler's C++26 <mdspan> (set CXX or use Spack to choose compiler)",
+      "inherits": "_base",
+      "cacheVariables": {
+        "IAI_ENABLE_KOKKOS_MDSPAN": "OFF"
+      }
+    },
+    {
+      "name": "kokkos",
+      "displayName": "Kokkos mdspan (tests)",
+      "description": "Build unit tests using Kokkos reference mdspan",
+      "inherits": "_base",
+      "cacheVariables": {
+        "IAI_ENABLE_KOKKOS_MDSPAN": "ON"
+      }
+    },
+    {
+      "name": "asan-ubsan",
+      "displayName": "ASan + UBSan (std <mdspan>)",
+      "description": "Build unit tests with AddressSanitizer and UndefinedBehaviorSanitizer",
+      "inherits": "std",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
+      "name": "tsan",
+      "displayName": "TSan + OpenMP (std <mdspan>)",
+      "description": "Build unit tests (with OpenMP enabled for stencil tests) under ThreadSanitizer",
+      "inherits": "std",
+      "cacheVariables": {
+        "IAI_BENCH_ENABLE_OMP": "ON",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
+      }
+    },
+    {
+      "name": "bench",
+      "displayName": "Benchmarks (timed, OpenMP, std <mdspan>)",
+      "description": "Build timed microbenchmarks with OpenMP enabled and checks disabled",
+      "inherits": "std",
+      "cacheVariables": {
+        "IAI_BUILD_TESTS": "OFF",
+        "IAI_BUILD_BENCHMARKS": "ON",
+        "IAI_BENCH_ENABLE_OMP": "ON",
+        "IAI_BENCH_ENABLE_CHECKS": "OFF"
+      }
+    },
+    {
+      "name": "bench-checks",
+      "displayName": "Benchmarks (correctness checks, OpenMP, std <mdspan>)",
+      "description": "Build microbenchmarks in correctness-verification mode with OpenMP enabled",
+      "inherits": "bench",
+      "cacheVariables": {
+        "IAI_BENCH_ENABLE_CHECKS": "ON"
+      }
+    },
+    {
+      "name": "all",
+      "displayName": "All suites (tests, examples, benchmarks)",
+      "description": "Configure tests, examples, and benchmarks together (useful for clang-tidy compilation databases)",
+      "inherits": "kokkos",
+      "cacheVariables": {
+        "IAI_BUILD_EXAMPLES": "ON",
+        "IAI_BUILD_BENCHMARKS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "std-debug",
+      "configurePreset": "std",
+      "configuration": "Debug"
+    },
+    {
+      "name": "std-release",
+      "configurePreset": "std",
+      "configuration": "Release"
+    },
+    {
+      "name": "kokkos-debug",
+      "configurePreset": "kokkos",
+      "configuration": "Debug"
+    },
+    {
+      "name": "kokkos-release",
+      "configurePreset": "kokkos",
+      "configuration": "Release"
+    },
+    {
+      "name": "asan-ubsan",
+      "configurePreset": "asan-ubsan",
+      "configuration": "Debug"
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
+      "configuration": "Debug"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench",
+      "configuration": "Release"
+    },
+    {
+      "name": "bench-checks",
+      "configurePreset": "bench-checks",
+      "configuration": "Release"
+    },
+    {
+      "name": "all-debug",
+      "configurePreset": "all",
+      "configuration": "Debug"
+    },
+    {
+      "name": "all-release",
+      "configurePreset": "all",
+      "configuration": "Release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "_test-base",
+      "hidden": true,
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "std-debug",
+      "inherits": "_test-base",
+      "configurePreset": "std",
+      "configuration": "Debug"
+    },
+    {
+      "name": "std-release",
+      "inherits": "_test-base",
+      "configurePreset": "std",
+      "configuration": "Release"
+    },
+    {
+      "name": "kokkos-debug",
+      "inherits": "_test-base",
+      "configurePreset": "kokkos",
+      "configuration": "Debug"
+    },
+    {
+      "name": "kokkos-release",
+      "inherits": "_test-base",
+      "configurePreset": "kokkos",
+      "configuration": "Release"
+    },
+    {
+      "name": "asan-ubsan",
+      "inherits": "_test-base",
+      "configurePreset": "asan-ubsan",
+      "configuration": "Debug",
+      "environment": {
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+      }
+    },
+    {
+      "name": "tsan",
+      "inherits": "_test-base",
+      "configurePreset": "tsan",
+      "configuration": "Debug",
+      "environment": {
+        "TSAN_OPTIONS": "halt_on_error=1"
+      }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "std-debug",
+      "steps": [
+        { "type": "configure", "name": "std" },
+        { "type": "build", "name": "std-debug" },
+        { "type": "test", "name": "std-debug" }
+      ]
+    },
+    {
+      "name": "std-release",
+      "steps": [
+        { "type": "configure", "name": "std" },
+        { "type": "build", "name": "std-release" },
+        { "type": "test", "name": "std-release" }
+      ]
+    },
+    {
+      "name": "kokkos-debug",
+      "steps": [
+        { "type": "configure", "name": "kokkos" },
+        { "type": "build", "name": "kokkos-debug" },
+        { "type": "test", "name": "kokkos-debug" }
+      ]
+    },
+    {
+      "name": "kokkos-release",
+      "steps": [
+        { "type": "configure", "name": "kokkos" },
+        { "type": "build", "name": "kokkos-release" },
+        { "type": "test", "name": "kokkos-release" }
+      ]
+    },
+    {
+      "name": "asan-ubsan",
+      "steps": [
+        { "type": "configure", "name": "asan-ubsan" },
+        { "type": "build", "name": "asan-ubsan" },
+        { "type": "test", "name": "asan-ubsan" }
+      ]
+    },
+    {
+      "name": "tsan",
+      "steps": [
+        { "type": "configure", "name": "tsan" },
+        { "type": "build", "name": "tsan" },
+        { "type": "test", "name": "tsan" }
+      ]
+    },
+    {
+      "name": "bench",
+      "steps": [
+        { "type": "configure", "name": "bench" },
+        { "type": "build", "name": "bench" }
+      ]
+    },
+    {
+      "name": "bench-checks",
+      "steps": [
+        { "type": "configure", "name": "bench-checks" },
+        { "type": "build", "name": "bench-checks" }
+      ]
+    }
+  ]
+}

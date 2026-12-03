@@ -9,3 +9,4 @@ __pycache__
 scripts/*.sh
 compile_commands.json
 compile_flags.txt
+CMakeUserPresets.json
