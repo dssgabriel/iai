@@ -35,9 +35,9 @@ jobs:
         run: >
           cmake
           -B build
-          -DLAYOUT_TILED_BUILD_TESTS=ON
-          -DLAYOUT_TILED_BUILD_EXAMPLES=ON
-          -DLAYOUT_TILED_BUILD_BENCHMARKS=ON
+          -DIAI_BUILD_TESTS=ON
+          -DIAI_BUILD_EXAMPLES=ON
+          -DIAI_BUILD_BENCHMARKS=ON
 
       - name: Lint & format
         uses: cpp-linter/cpp-linter-action@v2

@@ -27,7 +27,7 @@
 #include <iai/stencil.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #include <omp.h>
 #endif
 
@@ -60,7 +60,7 @@ auto naive(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = D; i < M - D; ++i) {
@@ -84,7 +84,7 @@ auto loop_blocked(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t x = D; x < M - D; x += TM) {
@@ -92,7 +92,7 @@ auto loop_blocked(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
       const size_t i_end = std::min(x + TM, M - D);
       const size_t j_end = std::min(y + TN, N - D);
       for (size_t i = x; i < i_end; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
         for (size_t j = y; j < j_end; ++j) {
@@ -122,7 +122,7 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t x = 0; x < M; x += TM) {
@@ -158,7 +158,7 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
       }
 
       for (size_t i = fi_begin; i < fi_end; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
         for (size_t j = fj_begin; j < fj_end; ++j) {
@@ -260,7 +260,7 @@ auto run_bench(const Config& cfg) -> int {
   auto mlrtr_l2_out
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(lrtr_l2_out.get(), cfg.n_, cfg.n_);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < cfg.n_; ++i) {
@@ -275,7 +275,7 @@ auto run_bench(const Config& cfg) -> int {
   benchmark_utils::fill_zeroes(mlrtr_l1_out);
   benchmark_utils::fill_zeroes(mlrtr_l2_out);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   constexpr Type sentinel = -987654.5;
   auto reference_storage  = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto reference          = std::mdspan<Type, Exts>(reference_storage.get(), cfg.n_, cfg.n_);
@@ -302,7 +302,7 @@ auto run_bench(const Config& cfg) -> int {
 #else
   ankerl::nanobench::Bench bs;
   bs.output(nullptr).timeUnit(1s, "s").relative(true).epochs(11).minEpochTime(50ms).warmup(3);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
   bs.title(fmt::format("{0}x{0} {1}C", cfg.n_, omp_get_max_threads()));
 #else
   bs.title(fmt::format("{0}x{0} 1C", cfg.n_));
@@ -329,7 +329,7 @@ auto run_bench(const Config& cfg) -> int {
   run_case("IAI-RTR-L1", mlrtr_l1_out, [&]() -> void { iai_stencil(mlrtr_l1_in, mlrtr_l1_out, cfg.d_); });
   run_case("IAI-RTR-L2", mlrtr_l2_out, [&]() -> void { iai_stencil(mlrtr_l2_in, mlrtr_l2_out, cfg.d_); });
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   return result;
 #else
   if (cfg.output_.empty()) {

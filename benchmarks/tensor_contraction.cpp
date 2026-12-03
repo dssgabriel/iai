@@ -26,7 +26,7 @@
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #include <omp.h>
 #endif
 
@@ -96,12 +96,12 @@ auto naive(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   const size_t N  = C.extent(2);
   const size_t K  = A.extent(2);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t b = 0; b < NB; ++b) {
     for (size_t i = 0; i < M; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
       for (size_t j = 0; j < N; ++j) {
@@ -109,7 +109,7 @@ auto naive(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
       }
       for (size_t k = 0; k < K; ++k) {
         const Type a = A[b, i, k];
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
         for (size_t j = 0; j < N; ++j) {
@@ -135,7 +135,7 @@ auto loop_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   const size_t N  = C.extent(2);
   const size_t K  = A.extent(2);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t bb = 0; bb < NB; bb += TB) {
@@ -146,7 +146,7 @@ auto loop_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
         const size_t y_end  = std::min(y + TN, N);
         for (size_t b = bb; b < bb_end; ++b) {
           for (size_t i = x; i < x_end; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
             for (size_t j = y; j < y_end; ++j) {
@@ -160,7 +160,7 @@ auto loop_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
             for (size_t i = x; i < x_end; ++i) {
               for (size_t k = z; k < z_end; ++k) {
                 const Type a = A[b, i, k];
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
                 for (size_t j = y; j < y_end; ++j) {
@@ -197,7 +197,7 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   const size_t N  = C.extent(2);
   const size_t K  = A.extent(2);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t bb = 0; bb < NB; bb += TB) {
@@ -209,7 +209,7 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
         auto tC         = CTile(C.accessor().offset(C.data_handle(), C.mapping().tile_offset_outer(bb, x, y)));
         for (size_t b = 0; b < tb; ++b) {
           for (size_t i = 0; i < tx; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
             for (size_t j = 0; j < ty; ++j) {
@@ -225,7 +225,7 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
             for (size_t i = 0; i < tx; ++i) {
               for (size_t k = 0; k < tz; ++k) {
                 const Type a = tA[b, i, k];
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
                 for (size_t j = 0; j < ty; ++j) {
@@ -302,7 +302,7 @@ auto run_l1_bench(const Config& cfg) -> int {
   benchmark_utils::fill_3d_copy(mtrB_l1, mrB);
   benchmark_utils::fill_zeroes(mtrC_l1);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   const auto dn    = static_cast<double>(n);
   const double tol = 2.0 * dn * dn * dn * dn;
   bool failed      = false;
@@ -331,7 +331,7 @@ auto run_l1_bench(const Config& cfg) -> int {
 #else
   ankerl::nanobench::Bench bs;
   bs.output(nullptr);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
   bs.title(fmt::format("{0}x{0}x{0} tensor contraction {1}C", cfg.n_, omp_get_max_threads()))
     .timeUnit(1s, "s")
     .relative(true);
@@ -384,7 +384,7 @@ auto run_bench(const Config& cfg) -> int {
   auto trB_l2 = MemorySlice<Type>(ten_len);
   auto trC_l2 = MemorySlice<Type>(ten_len);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   auto trA_rect = MemorySlice<Type>(ten_len);
   auto trB_rect = MemorySlice<Type>(ten_len);
   auto trC_rect = MemorySlice<Type>(ten_len);
@@ -406,7 +406,7 @@ auto run_bench(const Config& cfg) -> int {
   auto mtrB_l2 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<L2_TB, L2_TK, L2_TN>>(trB_l2.get(), n, n, n);
   auto mtrC_l2 = std::mdspan<Type, Exts, layout_tiled::layout_rtr<L2_TB, L2_TM, L2_TN>>(trC_l2.get(), n, n, n);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   auto mtrA_rect
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<RECT_TB, RECT_TM, RECT_TK>>(trA_rect.get(), n, n, n);
   auto mtrB_rect
@@ -432,7 +432,7 @@ auto run_bench(const Config& cfg) -> int {
   benchmark_utils::fill_3d_copy(mtrA_l2, mrA);
   benchmark_utils::fill_3d_copy(mtrB_l2, mrB);
   benchmark_utils::fill_zeroes(mtrC_l2);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   benchmark_utils::fill_3d_copy(mtrA_rect, mrA);
   benchmark_utils::fill_3d_copy(mtrB_rect, mrB);
   benchmark_utils::fill_zeroes(mtrC_rect);
@@ -441,7 +441,7 @@ auto run_bench(const Config& cfg) -> int {
   benchmark_utils::fill_3d_copy(mtrB_batch, mrB);
   benchmark_utils::fill_zeroes(mtrC_batch);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   const auto dn    = static_cast<double>(n);
   const double tol = 2.0 * dn * dn * dn * dn;
   bool failed      = false;
@@ -540,7 +540,7 @@ auto run_bench(const Config& cfg) -> int {
 #else
   ankerl::nanobench::Bench bs;
   bs.output(nullptr);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
   bs.title(fmt::format("{0}x{0}x{0} tensor contraction {1}C", cfg.n_, omp_get_max_threads()))
     .timeUnit(1s, "s")
     .relative(true);

@@ -25,9 +25,9 @@ RUN cmake \
         -S .. \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_COMPILER=g++ \
-        -DLAYOUT_TILED_BUILD_BENCHMARKS=ON \
-        -DLAYOUT_TILED_BENCH_ENABLE_OMP=ON \
-        -DLAYOUT_TILED_BENCH_ENABLE_BLAS=ON && \
+        -DIAI_BUILD_BENCHMARKS=ON \
+        -DIAI_BENCH_ENABLE_OMP=ON \
+        -DIAI_BENCH_ENABLE_BLAS=ON && \
     cmake --build gcc -j
 
 RUN cmake \
@@ -35,9 +35,9 @@ RUN cmake \
         -S .. \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_COMPILER=clang++-18 \
-        -DLAYOUT_TILED_BUILD_BENCHMARKS=ON \
-        -DLAYOUT_TILED_BENCH_ENABLE_OMP=ON \
-        -DLAYOUT_TILED_BENCH_ENABLE_BLAS=ON && \
+        -DIAI_BUILD_BENCHMARKS=ON \
+        -DIAI_BENCH_ENABLE_OMP=ON \
+        -DIAI_BENCH_ENABLE_BLAS=ON && \
     cmake --build llvm -j
 
 FROM alpine:3.22
@@ -59,7 +59,7 @@ COPY --chown=lt:lt --from=build \
 
 COPY --chown=lt:lt --from=build \
     ./layout-tiled/build/llvm \
-    ./layout-tiled/build/llvm 
+    ./layout-tiled/build/llvm
 
 COPY --chown=lt:lt --from=build \
     ./layout-tiled/benchmarks/scripts \

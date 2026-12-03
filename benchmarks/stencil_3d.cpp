@@ -32,7 +32,7 @@
 #include <layout_tiled/layout_rtl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #include <omp.h>
 #endif
 
@@ -178,7 +178,7 @@ template <size_t Radius, StencilKind Kind, class Input, class Output>
 auto naive(Input input, Output output, size_t spacing) -> void {
   const size_t n    = output.extent(0);
   const size_t halo = Radius * spacing;
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t i = halo; i < n - halo; ++i) {
@@ -195,7 +195,7 @@ template <size_t Radius, StencilKind Kind, size_t Tile, class Input, class Outpu
 auto loop_blocked(Input input, Output output, size_t spacing) -> void {
   const size_t n    = output.extent(0);
   const size_t halo = Radius * spacing;
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t x = halo; x < n - halo; x += Tile) {
@@ -206,7 +206,7 @@ auto loop_blocked(Input input, Output output, size_t spacing) -> void {
         const size_t k_end = std::min(z + Tile, n - halo);
         for (size_t i = x; i < i_end; ++i) {
           for (size_t j = y; j < j_end; ++j) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
             for (size_t k = z; k < k_end; ++k) {
@@ -228,7 +228,7 @@ auto loop_blocked_tiled(Input input, Output output, size_t spacing) -> void {
   using OutTile      = std::mdspan<Type, LocalExtents>;
   const size_t n     = output.extent(0);
   const size_t halo  = Radius * spacing;
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t x = 0; x < n; x += Tile) {
@@ -360,7 +360,7 @@ auto run_bench(const Config& cfg) -> int {
   auto output_l2
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2, TILE_L2>>(l2_output.get(), n, n, n);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t i = 0; i < n; ++i) {
@@ -381,7 +381,7 @@ auto run_bench(const Config& cfg) -> int {
   benchmark_utils::fill_zeroes(output_l2);
   benchmark_utils::fill_zeroes(output_fold);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   constexpr Type sentinel = -987654.5;
   auto reference_storage  = MemorySlice<Type>(size);
   auto* reference         = reference_storage.get();
@@ -491,7 +491,7 @@ auto run_bench(const Config& cfg) -> int {
     = Radius == 1 && Kind == StencilKind::Star ? 6 : 2 * point_count<Radius, Kind> - 1;
   ankerl::nanobench::Bench bench;
   bench.output(nullptr).timeUnit(1s, "s").epochs(11).minEpochTime(50ms).warmup(3);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
   const auto threads = omp_get_max_threads();
 #else
   constexpr int threads = 1;
@@ -532,7 +532,7 @@ auto run_bench(const Config& cfg) -> int {
     iai_stencil<Radius, Kind, true>(input_fold, output_fold, cfg.d_);
   });
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   return result;
 #else
   std::ofstream file;

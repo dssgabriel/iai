@@ -9,7 +9,7 @@ execution primitives (`iai`).
 - `include/iai/` — Layout-aware execution (`md_reduce`, `stencil`, storage tuning) built on `layout_tiled`.
 - `tests/layout_tiled/` — GoogleTest suite for both `layout_tiled` and `iai`.
 - `examples/` — Per-layout usage examples.
-- `benchmarks/` — Microbenchmarks (`gemm`, `tensor_contraction`, `stencil_2d`, `stencil_3d`, `scripts/`) and recorded performance reports (`benchmarks/reports/`).
+- `benchmarks/` — Microbenchmarks (`gemm`, `gemv`, `tensor_contraction`, `stencil_2d`, `stencil_3d`) and recorded performance reports (`benchmarks/reports/`).
 - `docs/` — User-facing API guides (`docs/README.md`).
 - `design/` — Living architecture, computational model, RFCs, and internal design notes mirroring `include/` (`design/README.md`).
 - `cmake/`, `.github/workflows/` — CMake install config and CI (`build.yml`, `lint.yml`).
@@ -39,7 +39,7 @@ Requires a C++26 compiler (**GCC or Clang**), CMake >= 3.30, and Ninja.
 cmake -G "Ninja Multi-Config" -B build \
   -DCMAKE_CXX_COMPILER=g++ \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-  -DLAYOUT_TILED_BUILD_TESTS=ON
+  -DIAI_BUILD_TESTS=ON
 
 cmake --build build --config Debug
 ctest --test-dir build -C Debug --output-on-failure
@@ -50,10 +50,10 @@ ctest --test-dir build -C Release --output-on-failure
 
 Key CMake options:
 
-- `LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN=ON|OFF` — Default `ON` (fetches Kokkos `mdspan`); set `OFF` to use the standard library's C++26 `<mdspan>` (with automatic `std::submdspan` detection).
-- `LAYOUT_TILED_BUILD_TESTS`, `LAYOUT_TILED_BUILD_EXAMPLES`, `LAYOUT_TILED_BUILD_BENCHMARKS` — Toggle suites (all `OFF` by default).
-- `LAYOUT_TILED_BENCH_ENABLE_CHECKS`, `LAYOUT_TILED_BENCH_ENABLE_OMP`, `LAYOUT_TILED_BENCH_ENABLE_BLAS` — Benchmark controls.
-- `LAYOUT_TILED_ENABLE_DEVICE_OFFLOAD` — Optional CUDA/HIP support (`OFF` by default).
+- `IAI_ENABLE_KOKKOS_MDSPAN=ON|OFF` — Default `ON` (fetches Kokkos `mdspan`); set `OFF` to use the standard library's C++26 `<mdspan>` (with automatic `std::submdspan` detection).
+- `IAI_BUILD_TESTS`, `IAI_BUILD_EXAMPLES`, `IAI_BUILD_BENCHMARKS` — Toggle suites (all `OFF` by default).
+- `IAI_BENCH_ENABLE_CHECKS`, `IAI_BENCH_ENABLE_OMP`, `IAI_BENCH_ENABLE_BLAS` — Benchmark controls.
+- `IAI_ENABLE_DEVICE_OFFLOAD` — Optional CUDA/HIP support (`OFF` by default).
 
 ## Formatting and linting
 
