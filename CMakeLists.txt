@@ -16,6 +16,13 @@ option(IAI_BENCH_ENABLE_BLAS "Enable building GEMM/GEMV benchmarks with BLAS. De
 
 # Resolve device offload
 if(IAI_ENABLE_DEVICE_OFFLOAD)
+  if(NOT IAI_ENABLE_KOKKOS_MDSPAN)
+    message(FATAL_ERROR
+      "IAI_ENABLE_DEVICE_OFFLOAD requires Kokkos mdspan because standard library <mdspan> "
+      "does not provide host/device annotations. Set -DIAI_ENABLE_KOKKOS_MDSPAN=ON "
+      "or disable IAI_ENABLE_DEVICE_OFFLOAD."
+    )
+  endif()
   message(STATUS "Enabling support for device offload:")
   include(CheckLanguage)
   check_language(CUDA)

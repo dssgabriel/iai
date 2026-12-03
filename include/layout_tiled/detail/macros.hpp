@@ -4,13 +4,14 @@
 #ifndef INCLUDED_LAYOUT_TILED_DETAIL_MACROS
 #define INCLUDED_LAYOUT_TILED_DETAIL_MACROS
 
-#if defined(IAI_ENABLE_DEVICE_OFFLOAD) && defined(LAYOUT_TILED_KOKKOS_MDSPAN)
+#if defined(IAI_ENABLE_DEVICE_OFFLOAD)
+#if !defined(LAYOUT_TILED_KOKKOS_MDSPAN)
+#error "IAI_ENABLE_DEVICE_OFFLOAD requires Kokkos mdspan (configure with -DIAI_ENABLE_KOKKOS_MDSPAN=ON)"
+#else
 #include <experimental/mdspan>
 #define IAI_HOST_DEVICE MDSPAN_IMPL_HOST_DEVICE
 #define IAI_ALWAYS_INLINE MDSPAN_FORCE_INLINE_FUNCTION
-#elif defined(__CUDACC__) || defined(__HIPCC__)
-#define IAI_HOST_DEVICE __host__ __device__
-#define IAI_ALWAYS_INLINE __host__ __device__ [[gnu::always_inline]] inline
+#endif
 #else
 #define IAI_HOST_DEVICE
 #define IAI_ALWAYS_INLINE [[gnu::always_inline]] inline
