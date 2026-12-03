@@ -8,8 +8,12 @@
 
 #if defined(__clang__) || defined(__GNUC__)
 #define IAI_NATIVE_STAGE_ALWAYS_INLINE __attribute__((always_inline)) inline
+#define IAI_NATIVE_STAGE_INLINE_CALLBACK __attribute__((always_inline))
+#define IAI_NATIVE_STAGE_NOINLINE __attribute__((noinline))
 #else
 #define IAI_NATIVE_STAGE_ALWAYS_INLINE inline
+#define IAI_NATIVE_STAGE_INLINE_CALLBACK
+#define IAI_NATIVE_STAGE_NOINLINE
 #endif
 
 namespace iai::detail {
@@ -61,7 +65,8 @@ auto bind_native_stage(const Inputs& inputs, const native_tile_block<Rank>& stag
 }
 
 template <class Caches, class Coordinates, std::size_t... Is>
-auto native_stage_tiles(const Caches& caches, const Coordinates& coordinates, std::index_sequence<Is...>) {
+IAI_NATIVE_STAGE_ALWAYS_INLINE auto
+native_stage_tiles(const Caches& caches, const Coordinates& coordinates, std::index_sequence<Is...>) {
   return std::forward_as_tuple(std::get<Is>(caches).tile(coordinates)...);
 }
 
@@ -84,8 +89,11 @@ for_each_native_stage_element(Coordinates& coordinates, const Tiles& tiles, Func
     constexpr auto axis = order[Depth];
     constexpr auto step = Depth + 1 == Axes::size ? Unroll : 1;
     constexpr auto full = Extents[axis] / step * step;
+#if defined(__clang__)
+#pragma clang loop unroll(disable)
+#endif
     for (std::size_t k = 0; k < full; k += step) {
-      static_for<step>([&]<std::size_t Offset>() -> auto {
+      static_for<step>([&]<std::size_t Offset>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
         coordinates[axis] = k + Offset;
         for_each_native_stage_element<Depth + 1, Axes, Inputs, Extents, Unroll>(coordinates, tiles, function);
       });
@@ -112,7 +120,9 @@ template <
   class Caches,
   std::size_t Rank,
   class Updater>
-IAI_NATIVE_STAGE_ALWAYS_INLINE auto execute_native_stage_fragment(
+// The call precedes accumulator initialization. Keep the complete stage in one
+// optimization scope, independent of the surrounding translation unit's size.
+IAI_NATIVE_STAGE_NOINLINE auto execute_native_stage_fragment(
   const Output& output,
   const OutputTile& source_output_tile,
   const Caches& caches,
@@ -123,7 +133,7 @@ IAI_NATIVE_STAGE_ALWAYS_INLINE auto execute_native_stage_fragment(
   std::size_t column_begin,
   Updater& updater
 ) -> void {
-  auto execute = [&](const auto& output_tile) -> auto {
+  auto execute = [&](const auto& output_tile) IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
     using value_type = typename Output::value_type;
     using bindings   = decltype(std::tuple_cat(std::tuple{output}, std::declval<InputTuple>()));
     constexpr auto extents
@@ -131,8 +141,8 @@ IAI_NATIVE_STAGE_ALWAYS_INLINE auto execute_native_stage_fragment(
     constexpr auto row_axis    = native_fragment_row_axis<Output>();
     constexpr auto column_axis = native_fragment_vector_axis<Output>();
     std::array<std::array<value_type, Columns>, Rows> fragment;
-    static_for<Rows>([&]<std::size_t Row>() -> auto {
-      static_for<Columns>([&]<std::size_t Column>() -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+      static_for<Columns>([&]<std::size_t Column>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
         if constexpr (Output::axes_type::size > 1) {
           local[row_axis] = row_begin + Row;
         }
@@ -144,27 +154,27 @@ IAI_NATIVE_STAGE_ALWAYS_INLINE auto execute_native_stage_fragment(
         }
       });
     });
-    auto visit = [&](const auto& coordinates) -> auto {
+    auto visit = [&](const auto& coordinates) IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
       const auto tiles
         = native_stage_tiles(caches, coordinates, std::make_index_sequence<std::tuple_size_v<InputTuple>>());
-      auto update = [&](const auto&, const auto&) -> auto {
-        static_for<Rows>([&]<std::size_t Row>() -> auto {
+      auto update = [&](const auto&, const auto& reduction_coordinates) IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+        static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+          auto element_coordinates = reduction_coordinates;
           if constexpr (Output::axes_type::size > 1) {
-            local[row_axis] = row_begin + Row;
+            element_coordinates[row_axis] = row_begin + Row;
           }
-#if defined(_OPENMP)
-#pragma omp simd
-#endif
-          for (std::size_t column = 0; column < Columns; ++column) {
-            local[column_axis] = column_begin + column;
-            invoke_updater(
-              updater,
-              fragment[Row][column],
-              tiles,
-              local,
-              std::make_index_sequence<std::tuple_size_v<InputTuple>>()
-            );
-          }
+          element_coordinates[column_axis] = column_begin;
+          const auto rows                  = [&]<std::size_t... Is>(std::index_sequence<Is...>) -> auto {
+            return std::tuple{
+              bind_native_fragment_input_row<column_axis>(std::get<Is>(tiles), element_coordinates)...
+            };
+          }(std::make_index_sequence<std::tuple_size_v<InputTuple>>());
+          update_native_fragment_row<Columns>(
+            fragment[Row].data(),
+            rows,
+            updater,
+            std::make_index_sequence<std::tuple_size_v<InputTuple>>()
+          );
         });
       };
       for_each_native_stage_element<
@@ -176,7 +186,7 @@ IAI_NATIVE_STAGE_ALWAYS_INLINE auto execute_native_stage_fragment(
     };
     // Preserve the mapping-derived reduction-axis order at both hierarchy levels.
     constexpr auto order = ordered_native_reduction_axes<ReductionAxes, InputTuple>();
-    auto traverse        = [&]<std::size_t Depth>(auto&& self) -> void {
+    auto traverse        = [&]<std::size_t Depth>(auto&& self) IAI_NATIVE_STAGE_INLINE_CALLBACK -> void {
       if constexpr (Depth == ReductionAxes::size) {
         visit(tile_coordinates);
       } else {
@@ -190,8 +200,8 @@ IAI_NATIVE_STAGE_ALWAYS_INLINE auto execute_native_stage_fragment(
       }
     };
     traverse.template operator()<0>(traverse);
-    static_for<Rows>([&]<std::size_t Row>() -> auto {
-      static_for<Columns>([&]<std::size_t Column>() -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+      static_for<Columns>([&]<std::size_t Column>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
         if constexpr (Output::axes_type::size > 1) {
           local[row_axis] = row_begin + Row;
         }
@@ -444,4 +454,6 @@ auto host_staged_native_fragment_reduce(
 } // namespace iai::detail
 
 #undef IAI_NATIVE_STAGE_ALWAYS_INLINE
+#undef IAI_NATIVE_STAGE_INLINE_CALLBACK
+#undef IAI_NATIVE_STAGE_NOINLINE
 #endif

@@ -128,6 +128,10 @@ struct test_native_tiled_schedule_policy {
   static constexpr std::size_t CACHE_BLOCK_BUDGET_BYTES        = 4096;
 };
 
+struct test_output_reuse_policy : test_native_tiled_schedule_policy {
+  static constexpr std::size_t OUTPUT_REUSE_BUDGET_BYTES = 8192;
+};
+
 constexpr auto small_reduction_schedule = iai::detail::select_native_tiled_reduction_schedule_from_tile_counts<
   cache_reduction_axes,
   cache_output_binding,
@@ -152,6 +156,25 @@ constexpr auto policy_overridden_schedule = iai::detail::select_native_tiled_red
   std::tuple<cache_lhs_binding, cache_rhs_binding>,
   iai::detail::native_tiled_reduction_override::automatic,
   test_native_tiled_schedule_policy>(std::array<std::size_t, 3>{2, 3, 2});
+constexpr auto shorter_stage_schedule = iai::detail::select_native_tiled_reduction_schedule_from_tile_counts<
+  cache_reduction_axes,
+  cache_output_binding,
+  std::tuple<cache_lhs_binding, cache_rhs_binding>,
+  iai::detail::native_tiled_reduction_override::automatic,
+  test_native_tiled_schedule_policy>(std::array<std::size_t, 3>{8, 8, 16});
+constexpr std::array<std::size_t, 3> output_reuse_tile_counts{3, 4, 7};
+constexpr auto cache_budget_only_schedule = iai::detail::select_native_tiled_reduction_schedule_from_tile_counts<
+  cache_reduction_axes,
+  cache_output_binding,
+  std::tuple<cache_lhs_binding, cache_rhs_binding>,
+  iai::detail::native_tiled_reduction_override::automatic,
+  test_native_tiled_schedule_policy>(output_reuse_tile_counts);
+constexpr auto output_reuse_schedule = iai::detail::select_native_tiled_reduction_schedule_from_tile_counts<
+  cache_reduction_axes,
+  cache_output_binding,
+  std::tuple<cache_lhs_binding, cache_rhs_binding>,
+  iai::detail::native_tiled_reduction_override::automatic,
+  test_output_reuse_policy>(output_reuse_tile_counts);
 static_assert(small_reduction_schedule.path == iai::detail::native_tiled_reduction_path::complete_fragment);
 static_assert(small_reduction_schedule.complete_working_set_bytes == 832);
 static_assert(small_reduction_schedule.reduction_tile_count == 2);
@@ -162,6 +185,14 @@ static_assert(large_reduction_schedule.block_working_set_bytes == 2688);
 static_assert(forced_complete_schedule.path == iai::detail::native_tiled_reduction_path::complete_fragment);
 static_assert(forced_blocked_schedule.path == iai::detail::native_tiled_reduction_path::reduction_blocked_fragment);
 static_assert(policy_overridden_schedule.path == iai::detail::native_tiled_reduction_path::staged_fragment);
+// Two K tiles leave room to group four output tiles along both axes.
+static_assert(shorter_stage_schedule.path == iai::detail::native_tiled_reduction_path::staged_fragment);
+static_assert(shorter_stage_schedule.block_shape == iai::detail::native_tile_block_shape<3>{{4, 4, 2}});
+static_assert(shorter_stage_schedule.block_working_set_bytes == 4096);
+static_assert(cache_budget_only_schedule.block_shape == iai::detail::native_tile_block_shape<3>{{3, 1, 4}});
+static_assert(output_reuse_schedule.path == iai::detail::native_tiled_reduction_path::staged_fragment);
+static_assert(output_reuse_schedule.block_shape == iai::detail::native_tile_block_shape<3>{{2, 1, 4}});
+static_assert(output_reuse_schedule.block_working_set_bytes == 2176);
 
 using recognized_output_view    = std::mdspan<double, std::dextents<std::size_t, 1>, layout_tiled::layout_rtr<2>>;
 using impostor_input_view       = std::mdspan<double, std::dextents<std::size_t, 2>, tiled_mapping_impostor>;

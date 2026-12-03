@@ -320,6 +320,76 @@ void staged_sum_product(const Output& output, const Inputs&... inputs) {
     staged_test_policy>(args, std::make_index_sequence<sizeof...(Inputs)>());
 }
 
+TEST(iai_reduce, arithmetic_paths_non_power_of_two_tiles_and_all_stage_lengths) {
+  auto run = []<class Value>() -> auto {
+    using Extents           = std::dextents<std::size_t, 2>;
+    using A                 = std::mdspan<Value, Extents, layout_tiled::layout_rtr<12, 24>>;
+    using B                 = std::mdspan<Value, Extents, layout_tiled::layout_rtr<24, 20>>;
+    using C                 = std::mdspan<Value, Extents, layout_tiled::layout_rtr<12, 20>>;
+    constexpr std::size_t m = 24, n = 40;
+    for (std::size_t count = 1; count <= 8; ++count) {
+      const auto k = count * 24;
+      std::vector<Value> as(m * k), bs(k * n), cs(m * n);
+      A a(as.data(), m, k);
+      B b(bs.data(), k, n);
+      C c(cs.data(), m, n);
+      for (std::size_t i = 0; i < m; ++i) {
+        for (std::size_t x = 0; x < k; ++x) {
+          a[i, x] = Value(static_cast<int>((i + x * 3) % 13) - 6) / Value(16);
+        }
+      }
+      for (std::size_t x = 0; x < k; ++x) {
+        for (std::size_t j = 0; j < n; ++j) {
+          b[x, j] = Value(static_cast<int>((j * 3 + x) % 11) - 5) / Value(16);
+        }
+      }
+      auto inputs = std::tuple{iai::in<I, K>(a), iai::in<K, J>(b)};
+      auto update = [](auto& r, const auto& lhs, const auto& rhs) -> auto {
+        r += lhs * rhs;
+      };
+      iai::detail::native_tile_block_shape<3> shape{{1, 1, 4}};
+      auto check = [&](Value initial) -> void {
+        for (std::size_t i = 0; i < m; ++i) {
+          for (std::size_t j = 0; j < n; ++j) {
+            Value expected = initial;
+            for (std::size_t x = 0; x < k; ++x) {
+              expected += a[i, x] * b[x, j];
+            }
+            EXPECT_EQ((c[i, j]), expected);
+          }
+        }
+      };
+      for (int path = 0; path < 4; ++path) {
+        auto execute = [&](const auto& output) -> auto {
+          using Axes = iai::detail::axis_list<K>;
+          if (path == 0) {
+            iai::detail::host_complete_native_fragment_reduce<Axes>(output, inputs, update);
+          } else if (path == 1) {
+            iai::detail::host_reduction_blocked_native_fragment_reduce<Axes>(output, inputs, update);
+          } else if (path == 2) {
+            iai::detail::host_rectangular_reduction_blocked_native_fragment_reduce<Axes>(
+              output,
+              inputs,
+              update,
+              shape
+            );
+          } else {
+            iai::detail::host_staged_native_fragment_reduce<Axes>(output, inputs, update, shape);
+          }
+        };
+        std::fill(cs.begin(), cs.end(), Value(-99));
+        execute(iai::out<I, J>(c, Value(0.5)));
+        check(Value(0.5));
+        std::fill(cs.begin(), cs.end(), Value(0.25));
+        execute(iai::inout<I, J>(c));
+        check(Value(0.25));
+      }
+    }
+  };
+  run.template operator()<float>();
+  run.template operator()<double>();
+}
+
 TEST(iai_reduce, staged_multiple_axes_broadcasts_mixed_types_and_static_fragment_tails) {
   using CView             = dynamic_mdspan<layout_tiled::layout_rtr<3, 5>, 2>;
   using AView             = std::mdspan<float, std::dextents<std::size_t, 3>, layout_tiled::layout_rtr<3, 2, 2>>;

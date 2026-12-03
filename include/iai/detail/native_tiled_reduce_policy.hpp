@@ -51,11 +51,11 @@ template <std::size_t Rank>
   return std::max<std::size_t>(1, std::min(tile_counts[axis], requested));
 }
 
-// A bounded independent-axis search: single-axis and pairwise growth. The
-// quadratic bound prevents exponential instantiation/runtime cost at high rank.
+// Grow one or two output axes at a time. Reduction axes are searched separately.
 template <std::size_t Rank, class ReductionAxes>
 [[nodiscard]] constexpr auto native_tiled_block_candidates(const std::array<std::size_t, Rank>& tile_counts) {
-  constexpr std::size_t capacity = 1 + 2 * Rank + 2 * Rank * (Rank - 1);
+  constexpr std::size_t output_rank = Rank - ReductionAxes::size;
+  constexpr std::size_t capacity    = 1 + 2 * output_rank * output_rank;
   std::array<native_tile_block_shape<Rank>, capacity> result{};
   std::size_t size = 0;
   native_tile_block_shape<Rank> unit{};
@@ -73,11 +73,17 @@ template <std::size_t Rank, class ReductionAxes>
   };
   append(unit);
   for (std::size_t a = 0; a < Rank; ++a) {
+    if (axes_contain<ReductionAxes>(a)) {
+      continue;
+    }
     for (auto x : {2u, 4u}) {
       auto candidate            = unit;
       candidate.tile_extents[a] = x;
       append(candidate);
       for (std::size_t b = a + 1; b < Rank; ++b) {
+        if (axes_contain<ReductionAxes>(b)) {
+          continue;
+        }
         for (auto y : {2u, 4u}) {
           auto pair            = unit;
           pair.tile_extents[a] = x;
@@ -101,6 +107,31 @@ template <std::size_t Rank, class ReductionAxes>
   return result;
 }
 
+template <class InputTuple, std::size_t Rank, std::size_t... Is>
+[[nodiscard]] constexpr auto native_reduction_input_bytes(
+  const std::array<std::size_t, Rank>& tile_counts,
+  const std::array<std::size_t, Rank>& block_counts,
+  std::size_t reuse_axis,
+  std::index_sequence<Is...>
+) -> double {
+  // On axes carried by an input, distinct tiles sum to the full extent,
+  // including a short final block. Other axes repeat those tile reads.
+  auto bytes = [&]<class Input>() -> auto {
+    auto total = static_cast<double>(native_binding_tile_element_count<Input>() * sizeof(typename Input::value_type));
+    for (std::size_t axis = 0; axis < Rank; ++axis) {
+      if (native_binding_carries_axis<Input>(axis)) {
+        total *= static_cast<double>(tile_counts[axis]);
+      } else if (axis == reuse_axis) {
+        total *= static_cast<double>(block_counts[axis] / 2 + block_counts[axis] % 2);
+      } else {
+        total *= static_cast<double>(block_counts[axis]);
+      }
+    }
+    return total;
+  };
+  return (0.0 + ... + bytes.template operator()<std::tuple_element_t<Is, InputTuple>>());
+}
+
 template <
   class ReductionAxes,
   class Output,
@@ -122,85 +153,10 @@ select_native_tiled_reduction_schedule_from_tile_counts(const std::array<std::si
       result.reduction_tile_count *= tile_counts[axis];
     }
 
-    using policy                   = native_fragment_policy<CachePolicy>;
-    constexpr auto reduction_order = ordered_native_reduction_axes<ReductionAxes, InputTuple>();
-    constexpr auto stage_axis      = reduction_order.back();
-    constexpr bool staged          = Override == native_tiled_reduction_override::force_staged_fragment
+    constexpr bool staged = Override == native_tiled_reduction_override::force_staged_fragment
                             || (Override == native_tiled_reduction_override::automatic && Output::axes_type::size > 1);
-    auto candidates         = native_tiled_block_candidates<Rank, ReductionAxes>(tile_counts);
-    std::size_t output_work = 1;
-    for (auto axis : Output::axes_type::values) {
-      output_work *= tile_counts[axis];
-    }
-    const auto minimum_work = std::min(output_work, policy::MIN_OUTPUT_WORK_ITEMS);
-    double best_cost        = std::numeric_limits<double>::infinity();
-    result.block_shape.tile_extents.fill(1);
-    constexpr auto unit_shape = [] -> auto {
-      native_tile_block_shape<Rank> unit;
-      unit.tile_extents.fill(1);
-      return unit;
-    }();
-    if constexpr (native_tile_block_working_set_bytes<Rank, all_bindings_type>(unit_shape)
-                  <= CachePolicy::CACHE_BLOCK_BUDGET_BYTES) {
-      for (auto candidate : candidates) {
-        if (!candidate.valid()) {
-          continue;
-        }
-        for (auto axis : ReductionAxes::values) {
-          candidate.tile_extents[axis] = 1;
-        }
-        if constexpr (staged) {
-          candidate.tile_extents[stage_axis]
-            = clamped_native_block_extent(tile_counts, stage_axis, policy::REDUCTION_STAGE_TILES);
-          while (
-            candidate.tile_extents[stage_axis] > 1
-            && (candidate.tile_count() > native_bound_tile_capacity || native_tile_block_working_set_bytes<Rank, all_bindings_type>(candidate) > policy::REDUCTION_STAGE_BUDGET_BYTES)
-          ) {
-            candidate.tile_extents[stage_axis] = (candidate.tile_extents[stage_axis] + 1) / 2;
-          }
-        }
-        if (candidate.tile_count() > native_bound_tile_capacity) {
-          continue;
-        }
-        const auto work_counts = native_tile_block_counts(tile_counts, candidate);
-        std::size_t work       = 1;
-        for (auto axis : Output::axes_type::values) {
-          work *= work_counts[axis];
-        }
-        if (work < minimum_work) {
-          continue;
-        }
-        const auto metrics = native_tile_block_metrics<Rank, all_bindings_type>(candidate);
-        const auto bytes   = native_tile_block_working_set_bytes<Rank, all_bindings_type>(candidate);
-        if (bytes > CachePolicy::CACHE_BLOCK_BUDGET_BYTES) {
-          continue;
-        }
-        // Amortized input and partial-output bytes per physical update. Output
-        // reuse is credited only when registers actually span the K stage.
-        std::size_t traffic = 0;
-        for (std::size_t i = 1; i < metrics.size(); ++i) {
-          traffic += metrics[i].working_set_bytes;
-        }
-        std::size_t reductions = 1;
-        for (auto axis : ReductionAxes::values) {
-          reductions *= candidate.extent(axis);
-        }
-        traffic += 2 * metrics[0].working_set_bytes * (staged ? 1 : reductions);
-        const double cost = static_cast<double>(traffic) / static_cast<double>(candidate.tile_count());
-        if (cost < best_cost || (cost == best_cost && bytes < result.block_working_set_bytes)) {
-          best_cost                      = cost;
-          result.block_shape             = candidate;
-          result.block_working_set_bytes = bytes;
-        }
-      }
-    }
-    if (result.block_working_set_bytes == 0) {
-      result.block_working_set_bytes
-        = native_tile_block_working_set_bytes<Rank, all_bindings_type>(result.block_shape);
-    }
-
     if constexpr (Override == native_tiled_reduction_override::force_scalar) {
-      result.path = native_tiled_reduction_path::scalar;
+      return result;
     } else if constexpr (Override == native_tiled_reduction_override::force_complete_fragment) {
       result.path = native_tiled_reduction_path::complete_fragment;
     } else if constexpr (Override == native_tiled_reduction_override::force_reduction_blocked_fragment) {
@@ -216,6 +172,107 @@ select_native_tiled_reduction_schedule_from_tile_counts(const std::array<std::si
                              : native_tiled_reduction_path::reduction_blocked_fragment;
       }
     }
+    if (result.path == native_tiled_reduction_path::complete_fragment) {
+      result.block_shape             = complete_shape;
+      result.block_working_set_bytes = result.complete_working_set_bytes;
+      return result;
+    }
+
+    using policy              = native_fragment_policy<CachePolicy>;
+    constexpr auto stage_axis = ordered_native_reduction_axes<ReductionAxes, InputTuple>().back();
+    constexpr auto fast_axis  = native_reuse_output_order<Output, InputTuple>().back();
+    constexpr auto output_tile_bytes
+      = native_binding_tile_element_count<Output>() * sizeof(typename Output::value_type);
+    constexpr auto output_reuse_budget = [] -> auto {
+      if constexpr (requires { CachePolicy::OUTPUT_REUSE_BUDGET_BYTES; }) {
+        return std::size_t{CachePolicy::OUTPUT_REUSE_BUDGET_BYTES};
+      } else {
+        return std::size_t{CachePolicy::CACHE_BLOCK_BUDGET_BYTES};
+      }
+    }();
+    result.block_shape.tile_extents.fill(1);
+    result.block_working_set_bytes = native_tile_block_working_set_bytes<Rank, all_bindings_type>(result.block_shape);
+    if (result.reduction_tile_count == 0 || result.block_working_set_bytes > CachePolicy::CACHE_BLOCK_BUDGET_BYTES) {
+      return result;
+    }
+
+    std::size_t output_work = 1;
+    for (auto axis : Output::axes_type::values) {
+      output_work *= tile_counts[axis];
+    }
+    const auto minimum_work          = std::min(output_work, policy::MIN_OUTPUT_WORK_ITEMS);
+    const auto max_depth             = staged ? clamped_native_block_extent(
+                                      tile_counts,
+                                      stage_axis,
+                                      std::min(policy::REDUCTION_STAGE_TILES, native_bound_tile_capacity)
+                                    )
+                                              : 1;
+    const auto outer_reduction_tiles = result.reduction_tile_count / tile_counts[stage_axis];
+    double best_cost                 = std::numeric_limits<double>::infinity();
+    for (auto candidate : native_tiled_block_candidates<Rank, ReductionAxes>(tile_counts)) {
+      if (!candidate.valid()) {
+        break;
+      }
+      auto counts      = native_tile_block_counts(tile_counts, candidate);
+      std::size_t work = 1;
+      for (auto axis : Output::axes_type::values) {
+        work *= counts[axis];
+      }
+      if (work < minimum_work) {
+        continue;
+      }
+
+      std::size_t reuse_axis = Rank;
+      if constexpr (staged && output_reuse_budget > 0) {
+        if (result.complete_working_set_bytes <= output_reuse_budget && counts[fast_axis] > 1
+            && work / 2 >= minimum_work) {
+          auto adjacent = candidate;
+          auto& width   = adjacent.tile_extents[fast_axis];
+          width += std::min(width, tile_counts[fast_axis] - width);
+          for (auto axis : ReductionAxes::values) {
+            adjacent.tile_extents[axis] = tile_counts[axis];
+          }
+          // Work items finish all K stages before the next output block.
+          // Credit one neighboring block when the full projected regions fit.
+          if (native_tile_block_working_set_bytes<Rank, all_bindings_type>(adjacent) <= output_reuse_budget) {
+            reuse_axis = fast_axis;
+          }
+        }
+      }
+
+      auto score = [&](std::size_t depth) -> auto {
+        candidate.tile_extents[stage_axis] = depth;
+        const auto volume                  = candidate.tile_count();
+        if (volume > native_bound_tile_capacity) {
+          return;
+        }
+        const auto bytes = native_tile_block_working_set_bytes<Rank, all_bindings_type>(candidate);
+        if (bytes > CachePolicy::CACHE_BLOCK_BUDGET_BYTES
+            || (depth > 1 && bytes > policy::REDUCTION_STAGE_BUDGET_BYTES)) {
+          return;
+        }
+        counts[stage_axis]     = 1 + (tile_counts[stage_axis] - 1) / depth;
+        const auto stages      = counts[stage_axis] * outer_reduction_tiles;
+        const auto input_bytes = native_reduction_input_bytes<InputTuple>(
+          tile_counts,
+          counts,
+          volume == 1 ? Rank : reuse_axis,
+          std::make_index_sequence<std::tuple_size_v<InputTuple>>{}
+        );
+        const auto output_passes = 2.0 * static_cast<double>(stages) - (Output::is_inout ? 0.0 : 1.0);
+        const double cost
+          = input_bytes + static_cast<double>(output_work) * static_cast<double>(output_tile_bytes) * output_passes;
+        if (cost < best_cost || (cost == best_cost && bytes < result.block_working_set_bytes)) {
+          best_cost                      = cost;
+          result.block_shape             = candidate;
+          result.block_working_set_bytes = bytes;
+        }
+      };
+      for (auto depth = max_depth; depth > 1; depth = (depth + 1) / 2) {
+        score(depth);
+      }
+      score(1);
+    }
     return result;
   }
 }
@@ -227,25 +284,48 @@ template <
   class Output,
   class InputTuple>
 [[nodiscard]] auto select_native_tiled_reduction_schedule(const Output& output, const InputTuple& inputs) {
-  using all_bindings_type           = decltype(std::tuple_cat(std::tuple{output}, inputs));
-  constexpr std::size_t input_count = std::tuple_size_v<InputTuple>;
-  constexpr std::size_t rank
-    = problem_rank<ReductionAxes, all_bindings_type>(std::make_index_sequence<input_count + 1>());
-  constexpr auto tile_extents
-    = common_native_tile_extents<rank, all_bindings_type>(std::make_index_sequence<input_count + 1>());
-  const auto all_bindings = std::tuple_cat(std::tuple{output}, inputs);
-  const auto extents      = merge_dynamic_extents<rank>(all_bindings, std::make_index_sequence<input_count + 1>());
-  std::array<std::size_t, rank> tile_counts{};
-  for (std::size_t axis = 0; axis < rank; ++axis) {
-    assert(extents[axis] % tile_extents[axis] == 0);
-    tile_counts[axis] = extents[axis] / tile_extents[axis];
+  using all_bindings_type     = decltype(std::tuple_cat(std::tuple{output}, inputs));
+  using binding_indexes       = std::make_index_sequence<std::tuple_size_v<all_bindings_type>>;
+  constexpr std::size_t rank  = problem_rank<ReductionAxes, all_bindings_type>(binding_indexes{});
+  constexpr auto tile_extents = common_native_tile_extents<rank, all_bindings_type>(binding_indexes{});
+  constexpr bool all_static   = []<std::size_t... Is>(std::index_sequence<Is...>) -> auto {
+    return ((std::tuple_element_t<Is, all_bindings_type>::view_type::rank_dynamic() == 0) && ...);
+  }(binding_indexes{});
+  if constexpr (all_static) {
+    constexpr auto tile_counts = [tile_extents]<std::size_t... Is>(std::index_sequence<Is...>) consteval -> auto {
+      std::array<std::size_t, rank> counts{};
+      for (std::size_t axis = 0; axis < rank; ++axis) {
+        const auto merge = [&](std::size_t extent) -> auto {
+          if (extent != std::dynamic_extent) {
+            counts[axis] = extent / tile_extents[axis];
+          }
+        };
+        (merge(static_extent_for_axis<std::tuple_element_t<Is, all_bindings_type>>(axis)), ...);
+      }
+      return counts;
+    }(binding_indexes{});
+    constexpr auto schedule = select_native_tiled_reduction_schedule_from_tile_counts<
+      ReductionAxes,
+      Output,
+      InputTuple,
+      Override,
+      CachePolicy>(tile_counts);
+    return schedule;
+  } else {
+    const auto all_bindings = std::tuple_cat(std::tuple{output}, inputs);
+    const auto extents      = merge_dynamic_extents<rank>(all_bindings, binding_indexes{});
+    std::array<std::size_t, rank> tile_counts{};
+    for (std::size_t axis = 0; axis < rank; ++axis) {
+      assert(extents[axis] % tile_extents[axis] == 0);
+      tile_counts[axis] = extents[axis] / tile_extents[axis];
+    }
+    return select_native_tiled_reduction_schedule_from_tile_counts<
+      ReductionAxes,
+      Output,
+      InputTuple,
+      Override,
+      CachePolicy>(tile_counts);
   }
-  return select_native_tiled_reduction_schedule_from_tile_counts<
-    ReductionAxes,
-    Output,
-    InputTuple,
-    Override,
-    CachePolicy>(tile_counts);
 }
 
 template <

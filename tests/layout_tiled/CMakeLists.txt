@@ -65,6 +65,7 @@ set(
   submdspan
   iai
   iai_reduce
+  iai_tuning
 )
 
 foreach(test ${ALL_TESTS})

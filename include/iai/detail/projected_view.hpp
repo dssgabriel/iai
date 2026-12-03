@@ -138,12 +138,16 @@ template <class View, class Axes>
 inline constexpr bool is_binding_v<projected_inout_view<View, Axes>> = true;
 
 template <class Type>
-inline constexpr bool is_input_binding_v
-  = is_binding_v<std::remove_cvref_t<Type>> && std::remove_cvref_t<Type>::is_input;
+inline constexpr bool is_input_binding_v = requires {
+  requires is_binding_v<std::remove_cvref_t<Type>>;
+  requires std::remove_cvref_t<Type>::is_input;
+};
 
 template <class Type>
-inline constexpr bool is_output_binding_v
-  = is_binding_v<std::remove_cvref_t<Type>> && std::remove_cvref_t<Type>::is_output;
+inline constexpr bool is_output_binding_v = requires {
+  requires is_binding_v<std::remove_cvref_t<Type>>;
+  requires std::remove_cvref_t<Type>::is_output;
+};
 
 } // namespace iai::detail
 

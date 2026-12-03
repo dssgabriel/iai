@@ -61,3 +61,11 @@ an eligible optimized executor or its general fallback.
 Reduction evaluation may reassociate according to layout and backend. Results
 are not guaranteed to be bitwise reproducible across builds, targets or thread
 counts. Updaters must support the selected concurrent execution.
+
+The [reduction design strategy](../design/iai/md-reduce/strategy.md) describes
+implementation architecture and internal schedule policies.
+The [canonical Iai vocabulary](../design/iai/architecture.md#canonical-vocabulary-and-normative-language)
+describes physical tiles, output blocks, K stages, and output fragments.
+
+Use [compile-time storage recommendations](tuning.md) when allocating operands
+for a known workload and selecting a compatible schedule.

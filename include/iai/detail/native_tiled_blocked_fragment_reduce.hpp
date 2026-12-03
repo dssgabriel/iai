@@ -15,8 +15,18 @@
 
 #if defined(__clang__) || defined(__GNUC__)
 #define IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE __attribute__((always_inline)) inline
+#define IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK __attribute__((always_inline))
 #else
 #define IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE inline
+#define IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK
+#endif
+
+// Clang needs one fragment lifetime in a stable optimization scope. Preserve
+// GCC's existing fusion of the leaf into the surrounding tile traversal.
+#if defined(__clang__)
+#define IAI_NATIVE_BLOCKED_FRAGMENT_LEAF __attribute__((noinline))
+#else
+#define IAI_NATIVE_BLOCKED_FRAGMENT_LEAF IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE
 #endif
 
 namespace iai::detail {
@@ -45,11 +55,11 @@ template <
   class OutputTile,
   class InputTiles,
   class Updater>
-IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE auto execute_full_native_reduction_tile_fragment(
+IAI_NATIVE_BLOCKED_FRAGMENT_LEAF auto execute_full_native_reduction_tile_fragment(
   const std::size_t row_begin,
   const std::size_t column_begin,
   const std::array<std::size_t, ProblemRank>& /* physical_extents */,
-  std::array<std::size_t, ProblemRank>& local_coordinates,
+  std::array<std::size_t, ProblemRank> local_coordinates,
   const OutputTile& source_output_tile,
   const InputTiles& input_tiles,
   Updater& updater
@@ -62,15 +72,15 @@ IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE auto execute_full_native_reduction_til
     std::make_index_sequence<std::tuple_size_v<InputTuple> + 1>()
   );
 
-  auto execute = [&](const auto& output_tile) -> auto {
+  auto execute = [&](const auto& output_tile) IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
     using output_type                   = typename OutputTile::binding_type;
     using value_type                    = typename output_type::value_type;
     constexpr std::size_t simd_axis     = native_fragment_vector_axis<output_type>();
     constexpr std::size_t unrolled_axis = native_fragment_row_axis<output_type>();
     std::array<std::array<value_type, Columns>, Rows> fragment;
 
-    static_for<Rows>([&]<std::size_t Row>() -> auto {
-      static_for<Columns>([&]<std::size_t column>() -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+      static_for<Columns>([&]<std::size_t column>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
         if constexpr (output_type::axes_type::size > 1) {
           local_coordinates[unrolled_axis] = row_begin + Row;
         }
@@ -79,25 +89,25 @@ IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE auto execute_full_native_reduction_til
       });
     });
 
-    auto update = [&](const auto&, const auto& reduction_local_coordinates) -> auto {
-      local_coordinates = reduction_local_coordinates;
-      static_for<Rows>([&]<std::size_t Row>() -> auto {
+    auto update
+      = [&](const auto&, const auto& reduction_local_coordinates) IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+      static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+        auto element_coordinates = reduction_local_coordinates;
         if constexpr (output_type::axes_type::size > 1) {
-          local_coordinates[unrolled_axis] = row_begin + Row;
+          element_coordinates[unrolled_axis] = row_begin + Row;
         }
-#if defined(_OPENMP)
-#pragma omp simd
-#endif
-        for (std::size_t column = 0; column < Columns; ++column) {
-          local_coordinates[simd_axis] = column_begin + column;
-          invoke_updater(
-            updater,
-            fragment[Row][column],
-            input_tiles,
-            local_coordinates,
-            std::make_index_sequence<std::tuple_size_v<InputTuple>>()
-          );
-        }
+        element_coordinates[simd_axis] = column_begin;
+        const auto rows                = [&]<std::size_t... Is>(std::index_sequence<Is...>) -> auto {
+          return std::tuple{
+            bind_native_fragment_input_row<simd_axis>(std::get<Is>(input_tiles), element_coordinates)...
+          };
+        }(std::make_index_sequence<std::tuple_size_v<InputTuple>>());
+        update_native_fragment_row<Columns>(
+          fragment[Row].data(),
+          rows,
+          updater,
+          std::make_index_sequence<std::tuple_size_v<InputTuple>>()
+        );
       });
     };
     for_each_native_reduction_element<0, ReductionAxes, InputTuple>(
@@ -107,8 +117,8 @@ IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE auto execute_full_native_reduction_til
       update
     );
 
-    static_for<Rows>([&]<std::size_t Row>() -> auto {
-      static_for<Columns>([&]<std::size_t column>() -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+      static_for<Columns>([&]<std::size_t column>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
         if constexpr (output_type::axes_type::size > 1) {
           local_coordinates[unrolled_axis] = row_begin + Row;
         }
@@ -445,5 +455,7 @@ auto host_rectangular_reduction_blocked_native_fragment_reduce(
 } // namespace iai::detail
 
 #undef IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE
+#undef IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK
+#undef IAI_NATIVE_BLOCKED_FRAGMENT_LEAF
 
 #endif // INCLUDED_IAI_DETAIL_NATIVE_TILED_BLOCKED_FRAGMENT_REDUCE
