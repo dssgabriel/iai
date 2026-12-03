@@ -3,19 +3,19 @@ cmake_minimum_required(VERSION 3.30)
 project(layout-tiled VERSION 0.4.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for `std::mdspan`")
 
 # --- PROJECT OPTIONS --- #
-option(LAYOUT_TILED_BUILD_TESTS "Enable building tests. Default: OFF. Values: { ON, OFF}." OFF)
-option(LAYOUT_TILED_BUILD_EXAMPLES "Enable building examples. Default: OFF. Values: { ON, OFF }." OFF)
-option(LAYOUT_TILED_BUILD_BENCHMARKS "Enable building benchmarks. Default: OFF. Values: { ON, OFF }." OFF)
-option(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN "Build with Kokkos reference mdspan implementation. Default: ON. Values: { ON, OFF }." ON)
-option(LAYOUT_TILED_ENABLE_DEVICE_OFFLOAD "Enable device offload. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_BUILD_TESTS "Enable building tests. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_BUILD_EXAMPLES "Enable building examples. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_BUILD_BENCHMARKS "Enable building benchmarks. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_ENABLE_KOKKOS_MDSPAN "Build with Kokkos reference mdspan implementation. Default: ON. Values: { ON, OFF }." ON)
+option(IAI_ENABLE_DEVICE_OFFLOAD "Enable device offload. Default: OFF. Values: { ON, OFF }." OFF)
 
 # Benchmark options
-option(LAYOUT_TILED_BENCH_ENABLE_CHECKS "Enable checking benchmarks results. Default: ON. Values: { ON, OFF }." OFF)
-option(LAYOUT_TILED_BENCH_ENABLE_OMP "Enable building benchmarks with OpenMP. Default: OFF. Values: { ON, OFF }." OFF)
-option(LAYOUT_TILED_BENCH_ENABLE_BLAS "Enable building GEMM benchmark with BLAS. Default: ON. Values: { ON, OFF }." OFF)
+option(IAI_BENCH_ENABLE_CHECKS "Enable checking benchmarks results. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_BENCH_ENABLE_OMP "Enable building benchmarks with OpenMP. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_BENCH_ENABLE_BLAS "Enable building GEMM/GEMV benchmarks with BLAS. Default: OFF. Values: { ON, OFF }." OFF)
 
 # Resolve device offload
-if(LAYOUT_TILED_ENABLE_DEVICE_OFFLOAD)
+if(IAI_ENABLE_DEVICE_OFFLOAD)
   message(STATUS "Enabling support for device offload:")
   include(CheckLanguage)
   check_language(CUDA)
@@ -37,7 +37,7 @@ endif()
 
 # --- PROJECT DEPENDENCIES --- #
 include(FetchContent)
-if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN)
+if(IAI_ENABLE_KOKKOS_MDSPAN)
   set(MDSPAN_INSTALL_STDMODE_HEADERS ON CACHE BOOL "Install the mdspan compatibility headers" FORCE)
   FetchContent_Declare(
     mdspan
@@ -60,11 +60,11 @@ int main() {
   std::dextents<size_t, 2> e{4, 5};
   return static_cast<int>(e.extent(0) - 4);
 }
-" LAYOUT_TILED_HAVE_STD_MDSPAN)
-  if(NOT LAYOUT_TILED_HAVE_STD_MDSPAN)
+" IAI_HAVE_STD_MDSPAN)
+  if(NOT IAI_HAVE_STD_MDSPAN)
     message(FATAL_ERROR
       "Standard library does not provide C++26 <mdspan>. "
-      "Set -DLAYOUT_TILED_ENABLE_KOKKOS_MDSPAN=ON "
+      "Set -DIAI_ENABLE_KOKKOS_MDSPAN=ON "
       "or use a C++26 compiler with <mdspan> support."
     )
   endif()
@@ -86,7 +86,7 @@ int main() {
   (void)r;
   return 0;
 }
-" LAYOUT_TILED_HAVE_STD_SUBMDSPAN)
+" IAI_HAVE_STD_SUBMDSPAN)
 
   if(layout_tiled_saved_cxx_standard)
     set(CMAKE_CXX_STANDARD "${layout_tiled_saved_cxx_standard}")
@@ -104,14 +104,14 @@ int main() {
     unset(CMAKE_CXX_EXTENSIONS)
   endif()
 
-  if(LAYOUT_TILED_HAVE_STD_SUBMDSPAN)
+  if(IAI_HAVE_STD_SUBMDSPAN)
     message(STATUS "submdspan support enabled (provided by standard library <mdspan>)")
   else()
     message(STATUS "submdspan support unavailable in standard library <mdspan>; submdspan_mapping disabled")
   endif()
 endif()
 
-if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN)
+if(IAI_ENABLE_KOKKOS_MDSPAN)
   message(STATUS "submdspan support enabled (provided by Kokkos mdspan)")
 endif()
 
@@ -119,7 +119,7 @@ endif()
 add_subdirectory(include/layout_tiled)
 add_subdirectory(include/iai)
 
-if(LAYOUT_TILED_BUILD_TESTS)
+if(IAI_BUILD_TESTS)
   enable_testing()
   FetchContent_Declare(googletest GIT_REPOSITORY https://github.com/google/googletest.git GIT_TAG v1.16.0)
   # Prevent GTest from getting installed along with the library
@@ -128,13 +128,13 @@ if(LAYOUT_TILED_BUILD_TESTS)
   add_subdirectory(tests/layout_tiled)
 endif()
 
-if(LAYOUT_TILED_BUILD_EXAMPLES)
+if(IAI_BUILD_EXAMPLES)
   FetchContent_Declare(fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 11.1.4)
   FetchContent_MakeAvailable(fmt)
   add_subdirectory(examples)
 endif()
 
-if(LAYOUT_TILED_BUILD_BENCHMARKS)
+if(IAI_BUILD_BENCHMARKS)
   # Fork adding support for tracking L1I/L1D/LLC events
   FetchContent_Declare(
     nanobench

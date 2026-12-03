@@ -37,7 +37,7 @@ Ensure you have the following software installed on your system:
 - `make` or `ninja`.
 
 By default, this project automatically fetches [Kokkos' `mdspan` reference implementation](https://github.com/kokkos/mdspan).
-Configure with `-DLAYOUT_TILED_ENABLE_KOKKOS_MDSPAN=OFF` to use the C++ standard library's `<mdspan>` implementation instead.
+Configure with `-DIAI_ENABLE_KOKKOS_MDSPAN=OFF` to use the C++ standard library's `<mdspan>` implementation instead.
 
 `std::submdspan` integration (`submdspan_mapping` and `layout_tiled_strided`) is enabled automatically whenever the selected `mdspan` provider supports C++26 `submdspan` (`std::subextents` / `std::extent_slice`).
 
@@ -64,7 +64,7 @@ There is one example per layout:
 - `examples/layout_left_tiled_left`;
 
 ```bash
-cmake -B <BUILDDIR> -DLayoutTiled_BUILD_EXAMPLES=ON
+cmake -B <BUILDDIR> -DIAI_BUILD_EXAMPLES=ON
 cmake --build <BUILDDIR> --target <EXAMPLE>
 ./<BUILDDIR>/examples/<EXAMPLE>
 ```
@@ -78,7 +78,7 @@ You may also ask questions or file bug reports on the [issue tracker](https://gi
 
 **Build & run the tests:**
 ```bash
-cmake -B <BUILDDIR> -DLayoutTiled_BUILD_TESTS=ON
+cmake -B <BUILDDIR> -DIAI_BUILD_TESTS=ON
 cmake --build <BUILDDIR>
 ctest --test-dir <BUILDDIR>
 ```
@@ -89,7 +89,7 @@ There is only one benchmark for now:
 - `benchmarks/gemm`;
 
 ```bash
-cmake -B <BUILDDIR> -DLayoutTiled_BUILD_BENCHMARKS=ON [-DLayoutTiled_ENABLE_OPENMP=ON]
+cmake -B <BUILDDIR> -DIAI_BUILD_BENCHMARKS=ON [-DIAI_BENCH_ENABLE_OMP=ON]
 cmake --build <BUILDDIR> --target <BENCHMARK>
 ./<BUILDDIR>/benchmarks/layout_tiled.benchmarks.<BENCHMARK>
 ```

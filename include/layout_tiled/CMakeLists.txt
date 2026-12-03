@@ -19,11 +19,11 @@ target_sources(
 target_compile_definitions(
   layout_tiled
   INTERFACE
-    $<$<BOOL:${LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN}>:LAYOUT_TILED_KOKKOS_MDSPAN>
-    $<$<BOOL:${LAYOUT_TILED_ENABLE_DEVICE_OFFLOAD}>:LAYOUT_TILED_ENABLE_DEVICE_OFFLOAD>
+    $<$<BOOL:${IAI_ENABLE_KOKKOS_MDSPAN}>:LAYOUT_TILED_KOKKOS_MDSPAN>
+    $<$<BOOL:${IAI_ENABLE_DEVICE_OFFLOAD}>:IAI_ENABLE_DEVICE_OFFLOAD>
 )
 target_link_libraries(layout_tiled INTERFACE layout_tiled.compile_flags)
-if(LAYOUT_TILED_ENABLE_KOKKOS_MDSPAN)
+if(IAI_ENABLE_KOKKOS_MDSPAN)
   target_link_libraries(layout_tiled INTERFACE mdspan::mdspan)
 endif()
 

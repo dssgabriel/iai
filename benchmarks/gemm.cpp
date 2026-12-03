@@ -27,10 +27,10 @@
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #include <omp.h>
 #endif
-#if defined(LAYOUT_TILED_BENCH_ENABLE_BLAS)
+#if defined(IAI_BENCH_ENABLE_BLAS)
 #include <cblas.h>
 #endif
 
@@ -40,9 +40,9 @@ using namespace std::chrono_literals;
 using Type = double;
 using Exts = std::dextents<size_t, 2>;
 
-constexpr size_t TILE_I = LAYOUT_TILED_BENCH_GEMM_TILE_I;
-constexpr size_t TILE_J = LAYOUT_TILED_BENCH_GEMM_TILE_J;
-constexpr size_t TILE_K = LAYOUT_TILED_BENCH_GEMM_TILE_K;
+constexpr size_t TILE_I = IAI_BENCH_GEMM_TILE_I;
+constexpr size_t TILE_J = IAI_BENCH_GEMM_TILE_J;
+constexpr size_t TILE_K = IAI_BENCH_GEMM_TILE_K;
 
 namespace {
 
@@ -63,11 +63,11 @@ auto naive(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   const size_t N = B.extent(1);
   const size_t O = A.extent(1);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t i = 0; i < M; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
     for (size_t j = 0; j < N; ++j) {
@@ -75,7 +75,7 @@ auto naive(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
     }
     for (size_t k = 0; k < O; ++k) {
       const Type a = A[i, k];
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
       for (size_t j = 0; j < N; ++j) {
@@ -97,7 +97,7 @@ auto loop_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   const size_t N = B.extent(1);
   const size_t O = A.extent(1);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t x = 0; x < M; x += TM) {
@@ -105,7 +105,7 @@ auto loop_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
     for (size_t y = 0; y < N; y += TN) {
       const size_t j_end = std::min(y + TN, N);
       for (size_t i = x; i < i_end; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
         for (size_t j = y; j < j_end; ++j) {
@@ -117,7 +117,7 @@ auto loop_blocked(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
         for (size_t i = x; i < i_end; ++i) {
           for (size_t k = z; k < k_end; ++k) {
             const Type a = A[i, k];
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
             for (size_t j = y; j < j_end; ++j) {
@@ -149,7 +149,7 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   const size_t N = B.extent(1);
   const size_t O = A.extent(1);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t x = 0; x < M; x += TM) {
@@ -158,7 +158,7 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
       const size_t ty = std::min(TN, N - y);
       auto tC         = CTile(C.accessor().offset(C.data_handle(), C.mapping().tile_offset_outer(x, y)));
       for (size_t i = 0; i < tx; ++i) {
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
         for (size_t j = 0; j < ty; ++j) {
@@ -172,7 +172,7 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
         for (size_t i = 0; i < tx; ++i) {
           for (size_t k = 0; k < tz; ++k) {
             const Type a = tA[i, k];
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
             for (size_t j = 0; j < ty; ++j) {
@@ -218,7 +218,7 @@ auto layout_aware_reduce(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   }
 }
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_BLAS)
+#if defined(IAI_BENCH_ENABLE_BLAS)
 template <class MdSpanA, class MdSpanB, class MdSpanC>
   requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC> && IsLayoutRight<MdSpanA>
            && IsLayoutRight<MdSpanB> && IsLayoutRight<MdSpanC>
@@ -260,7 +260,7 @@ auto blas(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
 
 auto run_bench(const Config& cfg) -> int {
   fmt::println(stderr, "GEMM tiled layout: I={} J={} K={}", TILE_I, TILE_J, TILE_K);
-#if defined(LAYOUT_TILED_BENCH_OPENBLAS) && !defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_OPENBLAS) && !defined(IAI_BENCH_ENABLE_CHECKS)
   if (cfg.implementation_.empty() || cfg.implementation_ == "blas") {
     fmt::println(stderr, "OpenBLAS threads: {}", openblas_get_num_threads());
   }
@@ -270,7 +270,7 @@ auto run_bench(const Config& cfg) -> int {
   auto rA = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto rB = MemorySlice<Type>(cfg.n_ * cfg.n_);
   auto rC = MemorySlice<Type>(cfg.n_ * cfg.n_);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   auto rC_ref = MemorySlice<Type>(cfg.n_ * cfg.n_);
 #endif
   // Tiled layout matrices
@@ -282,7 +282,7 @@ auto run_bench(const Config& cfg) -> int {
   auto mrA = std::mdspan<Type, Exts>(rA.get(), cfg.n_, cfg.n_);
   auto mrB = std::mdspan<Type, Exts>(rB.get(), cfg.n_, cfg.n_);
   auto mrC = std::mdspan<Type, Exts>(rC.get(), cfg.n_, cfg.n_);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   auto mrC_ref = std::mdspan<Type, Exts>(rC_ref.get(), cfg.n_, cfg.n_);
 #endif
   auto mtrA = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_I, TILE_K>>(trA.get(), cfg.n_, cfg.n_);
@@ -294,14 +294,14 @@ auto run_bench(const Config& cfg) -> int {
   benchmark_utils::fill_2d_uniform01(mrA, rng);
   benchmark_utils::fill_2d_uniform01(mrB, rng);
   benchmark_utils::fill_zeroes(mrC);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   benchmark_utils::fill_zeroes(mrC_ref);
 #endif
   benchmark_utils::fill_2d_copy(mtrA, mrA);
   benchmark_utils::fill_2d_copy(mtrB, mrB);
   benchmark_utils::fill_zeroes(mtrC);
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
+#if defined(IAI_BENCH_ENABLE_CHECKS)
   const auto n       = static_cast<double>(cfg.n_);
   const double big_o = 2.0 * n * n * n;
   bool failed        = false;
@@ -322,7 +322,7 @@ auto run_bench(const Config& cfg) -> int {
     return 0;
   };
 
-#if defined(LAYOUT_TILED_BENCH_ENABLE_BLAS)
+#if defined(IAI_BENCH_ENABLE_BLAS)
   blas(mrA, mrB, mrC);
   failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mrC), "BLAS-R", big_o));
 #endif
@@ -356,7 +356,7 @@ auto run_bench(const Config& cfg) -> int {
 #else
   ankerl::nanobench::Bench bs;
   bs.output(nullptr);
-#if defined(LAYOUT_TILED_BENCH_ENABLE_OMP)
+#if defined(IAI_BENCH_ENABLE_OMP)
   bs.title(fmt::format("{0}x{0} {1}C tiles={2}x{3}x{4}", cfg.n_, omp_get_max_threads(), TILE_I, TILE_J, TILE_K))
     .timeUnit(1s, "s")
     .relative(true);
@@ -379,7 +379,7 @@ auto run_bench(const Config& cfg) -> int {
   if ((cfg.implementation_.empty() && cfg.n_ <= 4096) || cfg.implementation_ == "naive") {
     bs.run("N-R", [&]() -> void { naive(mrA, mrB, mrC); });
   }
-#if defined(LAYOUT_TILED_BENCH_ENABLE_BLAS)
+#if defined(IAI_BENCH_ENABLE_BLAS)
   if (selected("blas")) {
     bs.run("BLAS-R", [&]() -> void { blas(mrA, mrB, mrC); });
   }
@@ -484,7 +484,7 @@ auto main(int argc, char* argv[]) -> int {
     );
     return 1;
   }
-#if !defined(LAYOUT_TILED_BENCH_ENABLE_BLAS)
+#if !defined(IAI_BENCH_ENABLE_BLAS)
   if (cfg.implementation_ == "blas") {
     fmt::println(stderr, "error: this build has no BLAS support");
     return 1;

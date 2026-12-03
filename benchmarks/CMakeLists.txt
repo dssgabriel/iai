@@ -7,13 +7,13 @@ set(
   tensor_contraction
 )
 
-if(LAYOUT_TILED_BENCH_ENABLE_OMP)
+if(IAI_BENCH_ENABLE_OMP)
   find_package(OpenMP REQUIRED)
 endif()
-if(LAYOUT_TILED_BENCH_ENABLE_BLAS)
+if(IAI_BENCH_ENABLE_BLAS)
   find_package(BLAS REQUIRED)
   find_path(
-    LAYOUT_TILED_BENCH_BLAS_INCLUDE_DIR
+    IAI_BENCH_BLAS_INCLUDE_DIR
     cblas.h
     /usr/include
     /usr/local/include
@@ -25,15 +25,15 @@ foreach(bench ${ALL_BENCHMARKS})
   add_executable(layout_tiled.benchmarks.${bench})
   target_sources(layout_tiled.benchmarks.${bench} PRIVATE ${bench}.cpp)
   if(bench STREQUAL "gemm")
-    set(LAYOUT_TILED_BENCH_GEMM_TILE_I 64 CACHE STRING "GEMM tiled-layout extent on the I axis")
-    set(LAYOUT_TILED_BENCH_GEMM_TILE_J 32 CACHE STRING "GEMM tiled-layout extent on the J axis")
-    set(LAYOUT_TILED_BENCH_GEMM_TILE_K 64 CACHE STRING "GEMM tiled-layout extent on the K axis")
+    set(IAI_BENCH_GEMM_TILE_I 64 CACHE STRING "GEMM tiled-layout extent on the I axis")
+    set(IAI_BENCH_GEMM_TILE_J 32 CACHE STRING "GEMM tiled-layout extent on the J axis")
+    set(IAI_BENCH_GEMM_TILE_K 64 CACHE STRING "GEMM tiled-layout extent on the K axis")
     target_compile_definitions(
       layout_tiled.benchmarks.${bench}
       PRIVATE
-        LAYOUT_TILED_BENCH_GEMM_TILE_I=${LAYOUT_TILED_BENCH_GEMM_TILE_I}
-        LAYOUT_TILED_BENCH_GEMM_TILE_J=${LAYOUT_TILED_BENCH_GEMM_TILE_J}
-        LAYOUT_TILED_BENCH_GEMM_TILE_K=${LAYOUT_TILED_BENCH_GEMM_TILE_K}
+        IAI_BENCH_GEMM_TILE_I=${IAI_BENCH_GEMM_TILE_I}
+        IAI_BENCH_GEMM_TILE_J=${IAI_BENCH_GEMM_TILE_J}
+        IAI_BENCH_GEMM_TILE_K=${IAI_BENCH_GEMM_TILE_K}
     )
   endif()
   target_compile_options(
@@ -46,23 +46,23 @@ foreach(bench ${ALL_BENCHMARKS})
     layout_tiled.benchmarks.${bench}
     PRIVATE iai::iai fmt::fmt nanobench
   )
-  if(LAYOUT_TILED_BENCH_ENABLE_OMP)
-    target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DLAYOUT_TILED_BENCH_ENABLE_OMP)
+  if(IAI_BENCH_ENABLE_OMP)
+    target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DIAI_BENCH_ENABLE_OMP)
     target_link_libraries(layout_tiled.benchmarks.${bench} PRIVATE OpenMP::OpenMP_CXX)
   endif()
-  if(LAYOUT_TILED_BENCH_ENABLE_CHECKS)
-    target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DLAYOUT_TILED_BENCH_ENABLE_CHECKS)
+  if(IAI_BENCH_ENABLE_CHECKS)
+    target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DIAI_BENCH_ENABLE_CHECKS)
   endif()
-  if((${bench} STREQUAL "gemm" OR ${bench} STREQUAL "gemv") AND LAYOUT_TILED_BENCH_ENABLE_BLAS)
+  if((${bench} STREQUAL "gemm" OR ${bench} STREQUAL "gemv") AND IAI_BENCH_ENABLE_BLAS)
     message("Enabling BLAS for ${bench} benchmark")
-    target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DLAYOUT_TILED_BENCH_ENABLE_BLAS)
+    target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DIAI_BENCH_ENABLE_BLAS)
     target_include_directories(
       layout_tiled.benchmarks.${bench}
-      PRIVATE ${LAYOUT_TILED_BENCH_BLAS_INCLUDE_DIR}
+      PRIVATE ${IAI_BENCH_BLAS_INCLUDE_DIR}
     )
     target_link_libraries(layout_tiled.benchmarks.${bench} PRIVATE BLAS::BLAS)
     if(BLAS_LIBRARIES MATCHES "openblas" OR BLAS_openblas_LIBRARY)
-      target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DLAYOUT_TILED_BENCH_OPENBLAS)
+      target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DIAI_BENCH_OPENBLAS)
     endif()
   endif()
 endforeach()
