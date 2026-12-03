@@ -26,6 +26,7 @@ and runtime configuration; treat them as point-in-time empirical evidence
 
 | Report | Date | Target / Focus |
 | --- | --- | --- |
+| [m3-stencil-3d.md](m3-stencil-3d.md) | 2026-12-03 | Apple M3 (GCC 16, 4T): 3D stencil (`star` r=8/r=1, `box`), AArch64 NEON codegen & Tiger Lake AVX-512 contrast |
 | [stencil/blocking-comparison.md](stencil/blocking-comparison.md) | 2026-11-02 | Physical tiling vs. ordinary SIMD loop blocking |
 | [stencil/yask-optimized-results.md](stencil/yask-optimized-results.md) | 2026-11-04 | Optimized YASK comparison (spatial and temporal blocking) |
 | [stencil/macroblock-balance-results.md](stencil/macroblock-balance-results.md) | 2026-11-05 | Balanced macroblock ownership and block-level stencil execution |
