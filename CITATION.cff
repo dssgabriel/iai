@@ -1,0 +1,59 @@
+cff-version: 1.2.0
+title: "Iai"
+message: "If you use this software or its tiled std::mdspan layouts in your research, please cite the COMPAS 2025 paper below."
+type: software
+authors:
+  - given-names: "Gabriel"
+    family-names: "Dos Santos"
+    affiliation: "CEA, DAM"
+  - given-names: "Cédric"
+    family-names: "Chevalier"
+    affiliation: "CEA, DAM"
+  - given-names: "Hugo"
+    family-names: "Taboada"
+    affiliation: "CEA, DAM"
+  - given-names: "Marc"
+    family-names: "Pérache"
+    affiliation: "CEA, DAM"
+repository-code: "https://github.com/dssgabriel/iai"
+url: "https://github.com/dssgabriel/iai"
+license: "Apache-2.0"
+version: "0.4.0"
+keywords:
+  - "C++"
+  - "C++26"
+  - "mdspan"
+  - "tiled layouts"
+  - "storage layouts"
+  - "data structures"
+  - "high-performance computing"
+preferred-citation:
+  type: conference-paper
+  title: "Generic tiled layouts for high-performance multidimensional data structures"
+  authors:
+    - given-names: "Gabriel"
+      family-names: "Dos Santos"
+      affiliation: "CEA, DAM"
+    - given-names: "Cédric"
+      family-names: "Chevalier"
+      affiliation: "CEA, DAM"
+    - given-names: "Hugo"
+      family-names: "Taboada"
+      affiliation: "CEA, DAM"
+    - given-names: "Marc"
+      family-names: "Pérache"
+      affiliation: "CEA, DAM"
+  collection-title: "COMPAS 2025 - Conférence francophone d'informatique en Parallélisme, Architecture et Système"
+  conference:
+    name: "COMPAS 2025 - Conférence francophone d'informatique en Parallélisme, Architecture et Système"
+    city: "Bordeaux"
+    country: "FR"
+    date-start: 2025-06-24
+    date-end: 2025-06-27
+  year: 2025
+  month: 6
+  url: "https://hal.science/hal-05477545"
+  identifiers:
+    - type: other
+      value: "hal-05477545"
+      description: "HAL open archive identifier"
