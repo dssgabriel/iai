@@ -44,9 +44,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Get CMake & Ninja
-        uses: lukka/get-cmake@latest
+        uses: lukka/get-cmake@v4.5.1
         with:
           cmakeVersion: "~3.31.0"
           ninjaVersion: "^1.12.1"
@@ -60,7 +60,7 @@ jobs:
           -DIAI_BUILD_BENCHMARKS=ON
 
       - name: Lint & format
-        uses: cpp-linter/cpp-linter-action@v2
+        uses: cpp-linter/cpp-linter-action@v2.24.2
         id: linter
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
