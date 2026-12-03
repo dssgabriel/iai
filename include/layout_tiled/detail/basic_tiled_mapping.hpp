@@ -96,8 +96,8 @@ private:
     = static_cast<uindex_type>(static_cast<uindex_type>(TileExtents...[fast_dim_]) * inner_stride_of<fast_dim_>())
       == tile_size_;
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto required_span_size_is_representable(const extents_type& ext) noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto required_span_size_is_representable(const extents_type& ext) noexcept
+    -> bool {
     bool has_zero = false;
     for (rank_type r = 0; r < extents_type::rank(); ++r) {
       if constexpr (std::is_signed_v<index_type>) {
@@ -144,7 +144,7 @@ private:
   );
 
   template <size_t... Is>
-  LAYOUT_TILED_INLINE_FUNCTION static constexpr auto
+  IAI_HOST_DEVICE inline static constexpr auto
   tile_extents_are_multiples_impl(const extents_type& ext, std::index_sequence<Is...>) noexcept -> bool {
     return (
       (TileExtents...[Is] == 1
@@ -155,13 +155,13 @@ private:
     );
   }
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto tile_extents_are_multiples_of_extents(const extents_type& ext) noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto tile_extents_are_multiples_of_extents(const extents_type& ext) noexcept
+    -> bool {
     return tile_extents_are_multiples_impl(ext, std::make_index_sequence<rank_>());
   }
 
   template <extents_specialization OtherExtents>
-  LAYOUT_TILED_INLINE_FUNCTION static constexpr auto other_extents_in_range(const OtherExtents& ext) noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto other_extents_in_range(const OtherExtents& ext) noexcept -> bool {
     for (typename OtherExtents::rank_type r = 0; r < OtherExtents::rank(); ++r) {
       if (!std::in_range<index_type>(ext.extent(r))) {
         return false;
@@ -171,31 +171,25 @@ private:
   }
 
 public:
-  LAYOUT_TILED_INLINE_FUNCTION
-  constexpr basic_tiled_mapping() noexcept = default;
+  IAI_HOST_DEVICE inline constexpr basic_tiled_mapping() noexcept = default;
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  constexpr basic_tiled_mapping(const basic_tiled_mapping&) noexcept = default;
-  LAYOUT_TILED_INLINE_FUNCTION
-  constexpr auto operator=(const basic_tiled_mapping&) noexcept -> basic_tiled_mapping& = default;
+  IAI_HOST_DEVICE inline constexpr basic_tiled_mapping(const basic_tiled_mapping&) noexcept = default;
+  IAI_HOST_DEVICE inline constexpr auto operator=(const basic_tiled_mapping&) noexcept
+    -> basic_tiled_mapping& = default;
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  constexpr basic_tiled_mapping(basic_tiled_mapping&&) noexcept = default;
-  LAYOUT_TILED_INLINE_FUNCTION
-  constexpr auto operator=(basic_tiled_mapping&&) noexcept -> basic_tiled_mapping& = default;
+  IAI_HOST_DEVICE inline constexpr basic_tiled_mapping(basic_tiled_mapping&&) noexcept                    = default;
+  IAI_HOST_DEVICE inline constexpr auto operator=(basic_tiled_mapping&&) noexcept -> basic_tiled_mapping& = default;
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  constexpr ~basic_tiled_mapping() noexcept = default;
+  IAI_HOST_DEVICE inline constexpr ~basic_tiled_mapping() noexcept = default;
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  constexpr explicit basic_tiled_mapping(const extents_type& exts) noexcept : extents_(exts) {
+  IAI_HOST_DEVICE inline constexpr explicit basic_tiled_mapping(const extents_type& exts) noexcept : extents_(exts) {
     assert(required_span_size_is_representable(exts));
     assert(tile_extents_are_multiples_of_extents(exts));
   }
 
   template <extents_specialization OtherExtents>
     requires std::constructible_from<extents_type, OtherExtents>
-  LAYOUT_TILED_INLINE_FUNCTION explicit(!std::convertible_to<OtherExtents, extents_type>) constexpr basic_tiled_mapping(
+  IAI_HOST_DEVICE inline explicit(!std::convertible_to<OtherExtents, extents_type>) constexpr basic_tiled_mapping(
     const basic_tiled_mapping<LayoutPolicy, OuterLayout, InnerLayout, OtherExtents, TileExtents...>& other
   ) noexcept :
       extents_(other.extents()) {
@@ -205,23 +199,23 @@ public:
   }
 
   /* --- REQUIRED MEMBERS --- */
-  [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto extents() const noexcept -> const extents_type& {
+  [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto extents() const noexcept -> const extents_type& {
     return extents_;
   }
 
-  [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto required_span_size() const noexcept -> index_type {
+  [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto required_span_size() const noexcept -> index_type {
     return required_span_size_impl(std::make_index_sequence<rank_>());
   }
 
   template <class... Idxs>
     requires (rank_ == sizeof...(Idxs)) && (index_convertible<Idxs, index_type> && ...)
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto operator()(Idxs... idxs) const noexcept -> index_type {
+  IAI_ALWAYS_INLINE constexpr auto operator()(Idxs... idxs) const noexcept -> index_type {
     return eval_offset(convert_indices(std::make_index_sequence<rank_>(), std::move(idxs)...));
   }
 
   template <extents_specialization OtherExtents>
     requires (rank_ == OtherExtents::rank())
-  LAYOUT_TILED_INLINE_FUNCTION friend constexpr auto operator==(
+  IAI_HOST_DEVICE inline friend constexpr auto operator==(
     const basic_tiled_mapping& lhs,
     const basic_tiled_mapping<LayoutPolicy, OuterLayout, InnerLayout, OtherExtents, TileExtents...>& rhs
   ) noexcept -> bool {
@@ -231,49 +225,43 @@ public:
 #if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
   template <class... SliceSpecifiers>
     requires (rank_ == sizeof...(SliceSpecifiers)) && (canonical_slice<SliceSpecifiers, index_type> && ...)
-  LAYOUT_TILED_INLINE_FUNCTION
-    friend constexpr auto submdspan_mapping(const basic_tiled_mapping& src, SliceSpecifiers... slices) {
+  IAI_HOST_DEVICE
+    inline friend constexpr auto submdspan_mapping(const basic_tiled_mapping& src, SliceSpecifiers... slices) {
     return make_sub_tiled_mapping<TileExtents...>(src, slices...);
   }
 #endif
 
   /// Mapping is always unique.
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto is_always_unique() noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto is_always_unique() noexcept -> bool {
     return true;
   }
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto is_always_exhaustive() noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto is_always_exhaustive() noexcept -> bool {
     return true;
   }
 
   /// Not always strided: stride is regular within tiles but changes at tile boundaries.
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto is_always_strided() noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto is_always_strided() noexcept -> bool {
     return false;
   }
 
   /// Always unique.
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto is_unique() noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto is_unique() noexcept -> bool {
     return true;
   }
 
   /// Always exhaustive.
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto is_exhaustive() noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto is_exhaustive() noexcept -> bool {
     return true;
   }
 
   /// Not strided: stride changes at tile boundaries.
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto is_strided() noexcept -> bool {
+  IAI_HOST_DEVICE inline static constexpr auto is_strided() noexcept -> bool {
     return false;
   }
 
   /// Stride is the forward (for layout_left) or reverse (for layout_right) product of tile extents.
-  [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto stride(rank_type r) const noexcept -> index_type {
+  [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto stride(rank_type r) const noexcept -> index_type {
     if constexpr (inner_left_) {
       return fwd_prod_of_extents<index_type, TileExtents...>(static_cast<size_t>(r));
     } else {
@@ -283,24 +271,20 @@ public:
   /* --- END REQUIRED MEMBERS --- */
 
   /* --- PUBLIC HELPER MEMBERS --- */
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto textents() noexcept -> std::array<index_type, sizeof...(TileExtents)> {
+  IAI_HOST_DEVICE inline static constexpr auto textents() noexcept -> std::array<index_type, sizeof...(TileExtents)> {
     return textents_;
   }
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto textent(rank_type i) noexcept -> index_type {
+  IAI_HOST_DEVICE inline static constexpr auto textent(rank_type i) noexcept -> index_type {
     assert(static_cast<size_t>(i) < rank_);
     return textents_[static_cast<size_t>(i)];
   }
 
-  LAYOUT_TILED_INLINE_FUNCTION
-  static constexpr auto tile_size() noexcept -> index_type {
+  IAI_HOST_DEVICE inline static constexpr auto tile_size() noexcept -> index_type {
     return static_cast<index_type>(tile_size_);
   }
 
-  [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto ntiles_in_extent(rank_type ext) const noexcept
-    -> index_type {
+  [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto ntiles_in_extent(rank_type ext) const noexcept -> index_type {
     assert(static_cast<size_t>(ext) < rank_);
     const auto e = static_cast<uindex_type>(extents_.extent(ext));
     if constexpr (((TileExtents == TileExtents...[0]) && ...)) {
@@ -319,8 +303,7 @@ public:
   /// Finds the starting offset of the tile in which the indexed element is located.
   template <class... Idxs>
     requires (rank_ == sizeof...(Idxs)) && (index_convertible<Idxs, index_type> && ...)
-  [[nodiscard]] LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto tile_offset_outer(Idxs... idxs) const noexcept
-    -> index_type {
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_offset_outer(Idxs... idxs) const noexcept -> index_type {
     return static_cast<index_type>(
       eval_tile_offset_outer(convert_indices(std::make_index_sequence<rank_>(), std::move(idxs)...))
     );
@@ -329,8 +312,7 @@ public:
   /// Finds the offset of the indexed element within a tile.
   template <class... Idxs>
     requires (rank_ == sizeof...(Idxs)) && (index_convertible<Idxs, index_type> && ...)
-  [[nodiscard]] LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto tile_offset_inner(Idxs... idxs) const noexcept
-    -> index_type {
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_offset_inner(Idxs... idxs) const noexcept -> index_type {
     return static_cast<index_type>(
       eval_tile_offset_inner(convert_indices(std::make_index_sequence<rank_>(), std::move(idxs)...))
     );
@@ -344,7 +326,7 @@ private:
   };
 
   template <size_t... Is>
-  [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto
+  [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto
   required_span_size_impl(std::index_sequence<Is...>) const noexcept -> index_type {
     return static_cast<index_type>(
       (calc_uindex_type{1} * ... * static_cast<calc_uindex_type>(extents_.extent(static_cast<rank_type>(Is))))
@@ -352,7 +334,7 @@ private:
   }
 
   template <size_t Dim>
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION static constexpr auto divmod_coord(uindex_type coord) noexcept -> divmod_result {
+  IAI_ALWAYS_INLINE static constexpr auto divmod_coord(uindex_type coord) noexcept -> divmod_result {
     if constexpr (TileExtents...[Dim] == 1) {
       return {coord, uindex_type{0}};
     } else {
@@ -364,7 +346,7 @@ private:
   }
 
   template <size_t Dim>
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION static constexpr auto scale_inner(uindex_type rem) noexcept -> uindex_type {
+  IAI_ALWAYS_INLINE static constexpr auto scale_inner(uindex_type rem) noexcept -> uindex_type {
     if constexpr (TileExtents...[Dim] == 1) {
       return uindex_type{0};
     } else if constexpr (inner_stride_of<Dim>() == 1) {
@@ -374,7 +356,7 @@ private:
     }
   }
 
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION static constexpr auto scale_by_t0(uindex_type value) noexcept -> uindex_type {
+  IAI_ALWAYS_INLINE static constexpr auto scale_by_t0(uindex_type value) noexcept -> uindex_type {
     constexpr auto t0 = static_cast<uindex_type>(TileExtents...[outer_dim(0)]);
     if constexpr (t0 == 1) {
       return value;
@@ -384,7 +366,7 @@ private:
   }
 
   template <size_t K, bool IncludeInner>
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr void
+  IAI_ALWAYS_INLINE constexpr void
   horner_step(const std::array<uindex_type, rank_>& coords, uindex_type& acc, uindex_type& inner) const noexcept {
     constexpr size_t d       = outer_dim(K);
     constexpr uindex_type tp = outer_tile_prefix<K>();
@@ -401,7 +383,7 @@ private:
   }
 
   template <bool IncludeInner, size_t... Ks>
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr void eval_outer_inner_steps(
+  IAI_ALWAYS_INLINE constexpr void eval_outer_inner_steps(
     const std::array<uindex_type, rank_>& coords,
     uindex_type& acc,
     uindex_type& inner,
@@ -410,7 +392,7 @@ private:
     (horner_step<Ks + 1, IncludeInner>(coords, acc, inner), ...);
   }
 
-  [[nodiscard]] LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
   eval_tile_offset_outer(const std::array<uindex_type, rank_>& coords) const noexcept -> uindex_type {
     constexpr size_t d0 = outer_dim(0);
     uindex_type acc     = divmod_coord<d0>(coords[d0]).quot;
@@ -422,18 +404,18 @@ private:
   }
 
   template <size_t... Is>
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION static constexpr auto
+  IAI_ALWAYS_INLINE static constexpr auto
   eval_tile_offset_inner_impl(const std::array<uindex_type, rank_>& coords, std::index_sequence<Is...>) noexcept
     -> uindex_type {
     return static_cast<uindex_type>((scale_inner<Is>(divmod_coord<Is>(coords[Is]).rem) + ...));
   }
 
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION static constexpr auto
-  eval_tile_offset_inner(const std::array<uindex_type, rank_>& coords) noexcept -> uindex_type {
+  IAI_ALWAYS_INLINE static constexpr auto eval_tile_offset_inner(const std::array<uindex_type, rank_>& coords) noexcept
+    -> uindex_type {
     return eval_tile_offset_inner_impl(coords, std::make_index_sequence<rank_>());
   }
 
-  [[nodiscard]] LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
   eval_offset(const std::array<uindex_type, rank_>& coords) const noexcept -> index_type {
     if constexpr (rank_ == 1) {
       return static_cast<index_type>(coords[0]);
@@ -467,8 +449,8 @@ private:
   }
 
   template <size_t... Is, class... Idxs>
-  LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto
-  convert_indices(std::index_sequence<Is...>, Idxs&&... idxs) const noexcept -> std::array<uindex_type, rank_> {
+  IAI_ALWAYS_INLINE constexpr auto convert_indices(std::index_sequence<Is...>, Idxs&&... idxs) const noexcept
+    -> std::array<uindex_type, rank_> {
     return {static_cast<uindex_type>(
       convert_and_check_idx<index_type>(extents_.extent(static_cast<rank_type>(Is)), std::forward<Idxs>(idxs))
     )...};

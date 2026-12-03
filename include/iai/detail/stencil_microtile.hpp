@@ -106,7 +106,7 @@ template <class Input, class Points>
 inline constexpr stencil_microtile_plan<Input, Points> static_stencil_microtile_plan{};
 
 template <std::size_t Lane, class Input, class Points, class Cache, std::size_t... P>
-IAI_STENCIL_INLINE auto stencil_microtile_neighbors(const Cache& cache, std::index_sequence<P...>) {
+IAI_ALWAYS_INLINE auto stencil_microtile_neighbors(const Cache& cache, std::index_sequence<P...>) {
   constexpr auto& plan = static_stencil_microtile_plan<Input, Points>;
   return std::array<typename Input::value_type, Points::size>{cache[plan.group[P][Lane]][plan.lane[P][Lane]]...};
 }
@@ -115,7 +115,7 @@ IAI_STENCIL_INLINE auto stencil_microtile_neighbors(const Cache& cache, std::ind
 // Adjust integer offsets before forming a pointer; no pointer is biased outside
 // the allocation. Group and dimension recipes are constants at each load site.
 template <std::size_t Group, class Input, class Points, class Cache, std::size_t... D>
-IAI_STENCIL_INLINE void stencil_microtile_load_group(
+IAI_ALWAYS_INLINE void stencil_microtile_load_group(
   typename Input::element_type* source,
   std::size_t base,
   const std::array<std::size_t, Points::rank>& strides,
@@ -150,7 +150,7 @@ IAI_STENCIL_INLINE void stencil_microtile_load_group(
 }
 
 template <class Input, class Points, class Cache, std::size_t... G>
-IAI_STENCIL_INLINE void stencil_microtile_load_cache(
+IAI_ALWAYS_INLINE void stencil_microtile_load_cache(
   typename Input::element_type* source,
   std::size_t base,
   const std::array<std::size_t, Points::rank>& strides,
@@ -589,7 +589,7 @@ auto inspect_stencil_microtile_work_plan(
 }
 
 template <class Output, class Input, class Points, class Cache, class Updater, std::size_t... L>
-IAI_STENCIL_INLINE void stencil_microtile_update_fragment(
+IAI_ALWAYS_INLINE void stencil_microtile_update_fragment(
   typename Output::element_type* destination,
   std::size_t base,
   const Cache& cache,
@@ -746,7 +746,7 @@ inline constexpr stencil_fragment_plan<Input, Points, Phase, Width> static_stenc
 
 // Compute admitted integer offsets before forming source pointers.
 template <std::size_t Phase, std::size_t Width, std::size_t Group, class Input, class Points, std::size_t... D>
-IAI_STENCIL_INLINE auto stencil_fragment_origin(
+IAI_ALWAYS_INLINE auto stencil_fragment_origin(
   std::size_t base,
   const std::array<std::size_t, Points::rank>& strides,
   std::index_sequence<D...>
@@ -771,7 +771,7 @@ IAI_STENCIL_INLINE auto stencil_fragment_origin(
 }
 
 template <std::size_t Phase, std::size_t Width, std::size_t Group, class Input, class Points, class Chunk>
-IAI_STENCIL_INLINE void stencil_fragment_load_chunk(
+IAI_ALWAYS_INLINE void stencil_fragment_load_chunk(
   typename Input::element_type* source,
   std::size_t base,
   const std::array<std::size_t, Points::rank>& strides,
@@ -790,7 +790,7 @@ IAI_STENCIL_INLINE void stencil_fragment_load_chunk(
 }
 
 template <std::size_t Phase, std::size_t Width, class Input, class Points, class Cache, std::size_t... G>
-IAI_STENCIL_INLINE void stencil_fragment_initialize(
+IAI_ALWAYS_INLINE void stencil_fragment_initialize(
   typename Input::element_type* source,
   std::size_t base,
   const std::array<std::size_t, Points::rank>& strides,
@@ -816,7 +816,7 @@ IAI_STENCIL_INLINE void stencil_fragment_initialize(
 // Only fresh chunks are materialized for this batch. These vector-shaped
 // objects allow the compiler to combine the independent lane callbacks.
 template <std::size_t Phase, std::size_t Width, class Input, class Points, class Fresh, std::size_t... G>
-IAI_STENCIL_INLINE void stencil_fragment_load_fresh(
+IAI_ALWAYS_INLINE void stencil_fragment_load_fresh(
   typename Input::element_type* source,
   std::size_t base,
   const std::array<std::size_t, Points::rank>& strides,
@@ -835,7 +835,7 @@ IAI_STENCIL_INLINE void stencil_fragment_load_fresh(
 }
 
 template <std::size_t Phase, std::size_t Width, class Input, class Points, class Cache, class Fresh, std::size_t... I>
-IAI_STENCIL_INLINE void stencil_fragment_advance(Cache& cache, const Fresh& fresh, std::index_sequence<I...>) {
+IAI_ALWAYS_INLINE void stencil_fragment_advance(Cache& cache, const Fresh& fresh, std::index_sequence<I...>) {
   (
     [&] -> auto {
       constexpr auto& plan = static_stencil_fragment_plan<Input, Points, Phase, Width>;
@@ -872,7 +872,7 @@ template <
   class Points,
   class Cache,
   class Fresh>
-IAI_STENCIL_INLINE auto stencil_fragment_value(const Cache& cache, const Fresh& fresh) {
+IAI_ALWAYS_INLINE auto stencil_fragment_value(const Cache& cache, const Fresh& fresh) {
   constexpr auto& plan = static_stencil_fragment_plan<Input, Points, Phase, Width>;
   if constexpr (plan.reuse_from[Group] < plan.count) {
     return cache[plan.slot[plan.reuse_from[Group]]][Lane];
@@ -890,7 +890,7 @@ template <
   class Cache,
   class Fresh,
   std::size_t... P>
-IAI_STENCIL_INLINE auto stencil_fragment_neighbors(const Cache& cache, const Fresh& fresh, std::index_sequence<P...>) {
+IAI_ALWAYS_INLINE auto stencil_fragment_neighbors(const Cache& cache, const Fresh& fresh, std::index_sequence<P...>) {
   constexpr auto& plan = static_stencil_fragment_plan<Input, Points, Phase, Width>;
   return std::array<typename Input::value_type, Points::size>{
     stencil_fragment_value<Phase, Width, plan.group[P][Lane], plan.lane[P][Lane], Input, Points>(cache, fresh)...
@@ -907,7 +907,7 @@ template <
   class Fresh,
   class Updater,
   std::size_t... L>
-IAI_STENCIL_INLINE void stencil_fragment_update(
+IAI_ALWAYS_INLINE void stencil_fragment_update(
   typename Output::element_type* destination,
   std::size_t base,
   const Cache& cache,
@@ -931,9 +931,9 @@ IAI_STENCIL_INLINE void stencil_fragment_update(
 }
 
 template <std::size_t Phase, std::size_t Width, class Output, class Input, class Points, class Updater>
-IAI_STENCIL_INLINE void stencil_fragment_full_span(
+IAI_ALWAYS_INLINE void stencil_fragment_full_span(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   std::size_t base,
   std::size_t count,
   const std::array<std::size_t, Points::rank>& strides,
@@ -974,9 +974,9 @@ IAI_STENCIL_INLINE void stencil_fragment_full_span(
 }
 
 template <class Output, class Input, class Points, class Updater, std::size_t... Phase>
-IAI_STENCIL_INLINE void stencil_fragment_phases(
+IAI_ALWAYS_INLINE void stencil_fragment_phases(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   std::size_t base,
   std::size_t count,
   const std::array<std::size_t, Points::rank>& strides,
@@ -1019,9 +1019,9 @@ IAI_STENCIL_INLINE void stencil_fragment_phases(
 }
 // This boundary owns complete phase spans; clipping remains in the row executor.
 template <class Output, class Input, class Points, class Updater>
-IAI_STENCIL_INLINE void stencil_microtile_full_span_impl(
+IAI_ALWAYS_INLINE void stencil_microtile_full_span_impl(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   std::size_t base,
   std::size_t count,
   const std::array<std::size_t, Points::rank>& strides,
@@ -1044,9 +1044,9 @@ IAI_STENCIL_INLINE void stencil_microtile_full_span_impl(
 }
 
 template <class Output, class Input, class Points, class Updater>
-IAI_STENCIL_NOINLINE void stencil_microtile_full_span(
+IAI_NOINLINE void stencil_microtile_full_span(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   std::size_t base,
   std::size_t count,
   const std::array<std::size_t, Points::rank>& strides,
@@ -1056,9 +1056,9 @@ IAI_STENCIL_NOINLINE void stencil_microtile_full_span(
 }
 
 template <class Output, class Input, class Points, class Updater>
-IAI_STENCIL_INLINE void stencil_microtile_row_impl(
+IAI_ALWAYS_INLINE void stencil_microtile_row_impl(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   const Output& output,
   const Input& input,
   const Points& points,
@@ -1137,9 +1137,9 @@ IAI_STENCIL_INLINE void stencil_microtile_row_impl(
 }
 
 template <class Output, class Input, class Points, class Updater>
-IAI_STENCIL_NOINLINE void stencil_microtile_row(
+IAI_NOINLINE void stencil_microtile_row(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   const Output& output,
   const Input& input,
   const Points& points,
@@ -1156,9 +1156,9 @@ IAI_STENCIL_NOINLINE void stencil_microtile_row(
 // One restricted-source boundary per cache region; destination may alias a
 // callback capture. Runtime rows share the bounded compile-time lane recipe.
 template <class Output, class Input, class Points, class Updater>
-IAI_STENCIL_NOINLINE void stencil_microtile_block_kernel(
+IAI_NOINLINE void stencil_microtile_block_kernel(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   const Output& output,
   const Input& input,
   const Points& points,

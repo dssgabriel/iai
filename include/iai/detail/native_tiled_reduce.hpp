@@ -15,13 +15,9 @@
 
 #include "layout_tiled_mapping.hpp"
 #include "md_reduce.hpp"
-#include "native_tiled_view.hpp"
+#include <layout_tiled/detail/macros.hpp>
 
-#if defined(__clang__) || defined(__GNUC__)
-#define IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE __attribute__((always_inline)) inline
-#else
-#define IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE inline
-#endif
+#include "native_tiled_view.hpp"
 
 namespace iai::detail {
 
@@ -93,8 +89,8 @@ public:
     return tile_;
   }
 
-  [[nodiscard]] IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto
-  at(const std::array<std::size_t, ProblemRank>& local_coordinates) const noexcept -> decltype(auto) {
+  [[nodiscard]] IAI_ALWAYS_INLINE auto at(const std::array<std::size_t, ProblemRank>& local_coordinates) const noexcept
+    -> decltype(auto) {
     const auto coordinates = project_coordinates<ProblemRank, binding_type>(local_coordinates);
     return tile_[coordinates];
   }
@@ -106,7 +102,7 @@ private:
 // Restrict only the output pointer. Read-only input bindings may alias each
 // other. Custom accessors keep their original handle/reference semantics.
 template <class Tile, class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto with_restricted_native_output(
+IAI_ALWAYS_INLINE auto with_restricted_native_output(
 #if defined(__GNUC__) || defined(__clang__)
   typename Tile::tile_type::element_type* __restrict data,
 #else
@@ -121,7 +117,7 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto with_restricted_native_output(
 }
 
 template <class Tile, class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto with_native_output_tile(const Tile& tile, Function&& function) -> void {
+IAI_ALWAYS_INLINE auto with_native_output_tile(const Tile& tile, Function&& function) -> void {
   using view_type = typename Tile::tile_type;
   if constexpr (std::is_same_v<
                   typename view_type::accessor_type,
@@ -151,7 +147,7 @@ public:
         )
       ) {}
 
-  [[nodiscard]] IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto
+  [[nodiscard]] IAI_ALWAYS_INLINE auto
   bind_tile(const std::array<std::size_t, ProblemRank>& problem_tile_coordinates) const noexcept -> tile_type {
     const auto projected_coordinates
       = project_coordinates<ProblemRank, binding_type, typename binding_type::view_type::index_type>(
@@ -165,7 +161,7 @@ private:
 };
 
 template <std::size_t ProblemRank, class Binding>
-[[nodiscard]] IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto bind_projected_native_tile(
+[[nodiscard]] IAI_ALWAYS_INLINE auto bind_projected_native_tile(
   const Binding& binding,
   const std::array<std::size_t, ProblemRank>& problem_tile_coordinates
 ) noexcept -> projected_native_tile<Binding, ProblemRank> {
@@ -241,7 +237,7 @@ consteval auto native_output_inner_order() -> std::array<std::size_t, Output::ax
 }
 
 template <std::size_t ProblemRank, class InputTuple, std::size_t... InputIndexes>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto bind_projected_native_input_tiles(
+IAI_ALWAYS_INLINE auto bind_projected_native_input_tiles(
   const InputTuple& inputs,
   const std::array<std::size_t, ProblemRank>& tile_coordinates,
   std::index_sequence<InputIndexes...>
@@ -250,7 +246,7 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto bind_projected_native_input_tiles(
 }
 
 template <std::size_t ProblemRank, class InputTuple, std::size_t... InputIndexes>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto bind_projected_native_input_tile_ranges(
+IAI_ALWAYS_INLINE auto bind_projected_native_input_tile_ranges(
   const InputTuple& inputs,
   const std::array<std::size_t, ProblemRank>& tile_origin,
   std::index_sequence<InputIndexes...>
@@ -262,7 +258,7 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto bind_projected_native_input_tile_rang
 }
 
 template <std::size_t ProblemRank, class InputRangeTuple, std::size_t... InputIndexes>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto bind_projected_native_input_tiles_from_ranges(
+IAI_ALWAYS_INLINE auto bind_projected_native_input_tiles_from_ranges(
   const InputRangeTuple& ranges,
   const std::array<std::size_t, ProblemRank>& tile_coordinates,
   std::index_sequence<InputIndexes...>
@@ -277,7 +273,7 @@ template <
   std::size_t ProblemRank,
   class InputTiles,
   class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_reduction_element(
+IAI_ALWAYS_INLINE auto for_each_native_reduction_element(
   const std::array<std::size_t, ProblemRank>& tile_extents,
   std::array<std::size_t, ProblemRank>& local_coordinates,
   const InputTiles& input_tiles,
@@ -301,7 +297,7 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_reduction_element(
 }
 
 template <std::size_t Depth, class ReductionAxes, std::size_t ProblemRank, class InputTuple, class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_bound_native_reduction_tile(
+IAI_ALWAYS_INLINE auto for_each_bound_native_reduction_tile(
   const std::array<std::size_t, ProblemRank>& tile_counts,
   std::array<std::size_t, ProblemRank>& tile_coordinates,
   const InputTuple& inputs,
@@ -325,7 +321,7 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_bound_native_reduction_tile(
 }
 
 template <std::size_t Depth, class ReductionAxes, std::size_t ProblemRank, class InputTuple, class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_reduction_tile(
+IAI_ALWAYS_INLINE auto for_each_native_reduction_tile(
   const std::array<std::size_t, ProblemRank>& tile_counts,
   const std::array<std::size_t, ProblemRank>& tile_extents,
   std::array<std::size_t, ProblemRank>& tile_coordinates,
@@ -351,7 +347,7 @@ template <
   class InputTuple,
   class InputRangeTuple,
   class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_bound_native_reduction_tile_in_ranges(
+IAI_ALWAYS_INLINE auto for_each_bound_native_reduction_tile_in_ranges(
   const std::array<std::size_t, ProblemRank>& tile_counts,
   std::array<std::size_t, ProblemRank>& tile_coordinates,
   const InputRangeTuple& input_ranges,
@@ -386,7 +382,7 @@ template <
   class InputTuple,
   class InputRangeTuple,
   class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_reduction_tile_in_ranges(
+IAI_ALWAYS_INLINE auto for_each_native_reduction_tile_in_ranges(
   const std::array<std::size_t, ProblemRank>& tile_counts,
   const std::array<std::size_t, ProblemRank>& tile_extents,
   std::array<std::size_t, ProblemRank>& tile_coordinates,
@@ -416,7 +412,7 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_reduction_tile_in_ran
 }
 
 template <std::size_t Depth, class Output, std::size_t ProblemRank, class Function>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_output_element(
+IAI_ALWAYS_INLINE auto for_each_native_output_element(
   const std::array<std::size_t, ProblemRank>& tile_extents,
   std::array<std::size_t, ProblemRank>& local_coordinates,
   Function& function
@@ -434,7 +430,7 @@ IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto for_each_native_output_element(
 }
 
 template <class Output, class OutputTile, std::size_t ProblemRank>
-IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE auto initialize_native_accumulator(
+IAI_ALWAYS_INLINE auto initialize_native_accumulator(
   const Output& output,
   const OutputTile& output_tile,
   const std::array<std::size_t, ProblemRank>& local_coordinates
@@ -574,7 +570,5 @@ void dispatch_scalar_native_tiled_reduce(ArgumentTuple& arguments, std::index_se
 }
 
 } // namespace iai::detail
-
-#undef IAI_NATIVE_TILED_REDUCE_ALWAYS_INLINE
 
 #endif // INCLUDED_IAI_DETAIL_NATIVE_TILED_REDUCE

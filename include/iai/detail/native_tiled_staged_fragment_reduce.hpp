@@ -4,17 +4,9 @@
 
 #include <optional>
 
-#include "native_tiled_blocked_fragment_reduce.hpp"
+#include <layout_tiled/detail/macros.hpp>
 
-#if defined(__clang__) || defined(__GNUC__)
-#define IAI_NATIVE_STAGE_ALWAYS_INLINE __attribute__((always_inline)) inline
-#define IAI_NATIVE_STAGE_INLINE_CALLBACK __attribute__((always_inline))
-#define IAI_NATIVE_STAGE_NOINLINE __attribute__((noinline))
-#else
-#define IAI_NATIVE_STAGE_ALWAYS_INLINE inline
-#define IAI_NATIVE_STAGE_INLINE_CALLBACK
-#define IAI_NATIVE_STAGE_NOINLINE
-#endif
+#include "native_tiled_blocked_fragment_reduce.hpp"
 
 namespace iai::detail {
 
@@ -65,7 +57,7 @@ auto bind_native_stage(const Inputs& inputs, const native_tile_block<Rank>& stag
 }
 
 template <class Caches, class Coordinates, std::size_t... Is>
-IAI_NATIVE_STAGE_ALWAYS_INLINE auto
+IAI_ALWAYS_INLINE auto
 native_stage_tiles(const Caches& caches, const Coordinates& coordinates, std::index_sequence<Is...>) {
   return std::forward_as_tuple(std::get<Is>(caches).tile(coordinates)...);
 }
@@ -79,8 +71,8 @@ template <
   class Coordinates,
   class Tiles,
   class Function>
-IAI_NATIVE_STAGE_ALWAYS_INLINE auto
-for_each_native_stage_element(Coordinates& coordinates, const Tiles& tiles, Function& function) -> void {
+IAI_ALWAYS_INLINE auto for_each_native_stage_element(Coordinates& coordinates, const Tiles& tiles, Function& function)
+  -> void {
   static_assert(Unroll > 0 && Unroll <= 8, "Use a bounded local reduction unroll");
   constexpr auto order = ordered_native_reduction_axes<Axes, Inputs>();
   if constexpr (Depth == Axes::size) {
@@ -93,7 +85,7 @@ for_each_native_stage_element(Coordinates& coordinates, const Tiles& tiles, Func
 #pragma clang loop unroll(disable)
 #endif
     for (std::size_t k = 0; k < full; k += step) {
-      static_for<step>([&]<std::size_t Offset>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+      static_for<step>([&]<std::size_t Offset>() IAI_ALWAYS_INLINE_ATTR -> auto {
         coordinates[axis] = k + Offset;
         for_each_native_stage_element<Depth + 1, Axes, Inputs, Extents, Unroll>(coordinates, tiles, function);
       });
@@ -122,7 +114,7 @@ template <
   class Updater>
 // The call precedes accumulator initialization. Keep the complete stage in one
 // optimization scope, independent of the surrounding translation unit's size.
-IAI_NATIVE_STAGE_NOINLINE auto execute_native_stage_fragment(
+IAI_NOINLINE auto execute_native_stage_fragment(
   const Output& output,
   const OutputTile& source_output_tile,
   const Caches& caches,
@@ -133,7 +125,7 @@ IAI_NATIVE_STAGE_NOINLINE auto execute_native_stage_fragment(
   std::size_t column_begin,
   Updater& updater
 ) -> void {
-  auto execute = [&](const auto& output_tile) IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+  auto execute = [&](const auto& output_tile) IAI_ALWAYS_INLINE_ATTR -> auto {
     using value_type = typename Output::value_type;
     using bindings   = decltype(std::tuple_cat(std::tuple{output}, std::declval<InputTuple>()));
     constexpr auto extents
@@ -141,8 +133,8 @@ IAI_NATIVE_STAGE_NOINLINE auto execute_native_stage_fragment(
     constexpr auto row_axis    = native_fragment_row_axis<Output>();
     constexpr auto column_axis = native_fragment_vector_axis<Output>();
     std::array<std::array<value_type, Columns>, Rows> fragment;
-    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
-      static_for<Columns>([&]<std::size_t Column>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Columns>([&]<std::size_t Column>() IAI_ALWAYS_INLINE_ATTR -> auto {
         if constexpr (Output::axes_type::size > 1) {
           local[row_axis] = row_begin + Row;
         }
@@ -154,11 +146,11 @@ IAI_NATIVE_STAGE_NOINLINE auto execute_native_stage_fragment(
         }
       });
     });
-    auto visit = [&](const auto& coordinates) IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+    auto visit = [&](const auto& coordinates) IAI_ALWAYS_INLINE_ATTR -> auto {
       const auto tiles
         = native_stage_tiles(caches, coordinates, std::make_index_sequence<std::tuple_size_v<InputTuple>>());
-      auto update = [&](const auto&, const auto& reduction_coordinates) IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
-        static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+      auto update = [&](const auto&, const auto& reduction_coordinates) IAI_ALWAYS_INLINE_ATTR -> auto {
+        static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
           auto element_coordinates = reduction_coordinates;
           if constexpr (Output::axes_type::size > 1) {
             element_coordinates[row_axis] = row_begin + Row;
@@ -186,7 +178,7 @@ IAI_NATIVE_STAGE_NOINLINE auto execute_native_stage_fragment(
     };
     // Preserve the mapping-derived reduction-axis order at both hierarchy levels.
     constexpr auto order = ordered_native_reduction_axes<ReductionAxes, InputTuple>();
-    auto traverse        = [&]<std::size_t Depth>(auto&& self) IAI_NATIVE_STAGE_INLINE_CALLBACK -> void {
+    auto traverse        = [&]<std::size_t Depth>(auto&& self) IAI_ALWAYS_INLINE_ATTR -> void {
       if constexpr (Depth == ReductionAxes::size) {
         visit(tile_coordinates);
       } else {
@@ -200,8 +192,8 @@ IAI_NATIVE_STAGE_NOINLINE auto execute_native_stage_fragment(
       }
     };
     traverse.template operator()<0>(traverse);
-    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
-      static_for<Columns>([&]<std::size_t Column>() IAI_NATIVE_STAGE_INLINE_CALLBACK -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Columns>([&]<std::size_t Column>() IAI_ALWAYS_INLINE_ATTR -> auto {
         if constexpr (Output::axes_type::size > 1) {
           local[row_axis] = row_begin + Row;
         }
@@ -453,7 +445,4 @@ auto host_staged_native_fragment_reduce(
 
 } // namespace iai::detail
 
-#undef IAI_NATIVE_STAGE_ALWAYS_INLINE
-#undef IAI_NATIVE_STAGE_INLINE_CALLBACK
-#undef IAI_NATIVE_STAGE_NOINLINE
 #endif

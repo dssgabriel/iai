@@ -50,7 +50,7 @@ concept character_type = std::same_as<T, char> || std::same_as<T, wchar_t> || st
 
 template <std::integral IdxType, class From>
   requires std::integral<From>
-LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto is_idx_in_extent(IdxType extent, From value) noexcept -> bool {
+IAI_ALWAYS_INLINE constexpr auto is_idx_in_extent(IdxType extent, From value) noexcept -> bool {
   if constexpr (std::same_as<From, bool>) {
     return extent > IdxType{0} && (!value || extent > IdxType{1});
   } else if constexpr (character_type<From>) {
@@ -71,8 +71,8 @@ LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto is_idx_in_extent(IdxType exten
 
 template <class IndexType, std::integral IdxType, class From>
   requires index_convertible<From, IndexType>
-LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto
-convert_and_check_idx([[maybe_unused]] IdxType extent, From&& value) noexcept -> IndexType {
+IAI_ALWAYS_INLINE constexpr auto convert_and_check_idx([[maybe_unused]] IdxType extent, From&& value) noexcept
+  -> IndexType {
   if constexpr (std::integral<std::remove_cvref_t<From>>) {
     assert("layout_tiled: out of bounds indexing" && is_idx_in_extent(extent, value));
     return static_cast<IndexType>(value);
@@ -84,7 +84,7 @@ convert_and_check_idx([[maybe_unused]] IdxType extent, From&& value) noexcept ->
 }
 
 template <class IndexType, std::integral IdxType, class V>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto is_idx_value_in_extent(IdxType extent, const V& v) noexcept -> bool {
+IAI_HOST_DEVICE inline constexpr auto is_idx_value_in_extent(IdxType extent, const V& v) noexcept -> bool {
   if constexpr (std::integral<V>) {
     return is_idx_in_extent(extent, v);
   } else {
@@ -93,7 +93,7 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr auto is_idx_value_in_extent(IdxType exten
 }
 
 template <size_t... Idxs, class Extents, class... From>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto
+IAI_HOST_DEVICE inline constexpr auto
 is_md_idx_in_span([[maybe_unused]] std::index_sequence<Idxs...> _, const Extents& ext, const From&... values) noexcept
   -> bool {
   return (is_idx_value_in_extent<typename Extents::index_type>(ext.extent(Idxs), values) && ...);
@@ -148,7 +148,7 @@ inline constexpr std::array<E, sizeof...(Exts)> rev_prod_table_v = []() consteva
 ///
 /// Precondition: `i < sizeof...(Exts)`
 template <class E, size_t... Exts>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto fwd_prod_of_extents(size_t i) noexcept -> E {
+IAI_HOST_DEVICE inline constexpr auto fwd_prod_of_extents(size_t i) noexcept -> E {
   assert(i < sizeof...(Exts));
   return fwd_prod_table_v<E, Exts...>[i];
 }
@@ -157,7 +157,7 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr auto fwd_prod_of_extents(size_t i) noexce
 ///
 /// Precondition: `i < sizeof...(Exts)`
 template <class E, size_t... Exts>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto rev_prod_of_extents(size_t i) noexcept -> E {
+IAI_HOST_DEVICE inline constexpr auto rev_prod_of_extents(size_t i) noexcept -> E {
   assert(i < sizeof...(Exts));
   return rev_prod_table_v<E, Exts...>[i];
 }
@@ -217,7 +217,7 @@ concept canonical_slice
 
 /// Returns the lower bound of a canonical slice specifier.
 template <class IndexType, canonical_slice<IndexType> Slice>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto first_of(Slice s) noexcept -> IndexType {
+IAI_HOST_DEVICE inline constexpr auto first_of(Slice s) noexcept -> IndexType {
   if constexpr (std::same_as<Slice, std::full_extent_t>) {
     return IndexType{0};
   } else if constexpr (canonical_index<Slice, IndexType>) {
@@ -229,7 +229,7 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr auto first_of(Slice s) noexcept -> IndexT
 
 /// Returns the step stride of a canonical slice specifier.
 template <class IndexType, canonical_slice<IndexType> Slice>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto stride_of(Slice s) noexcept -> IndexType {
+IAI_HOST_DEVICE inline constexpr auto stride_of(Slice s) noexcept -> IndexType {
   if constexpr (canonical_extent_slice<Slice, IndexType>) {
     return static_cast<IndexType>(s.stride);
   } else {

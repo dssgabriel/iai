@@ -15,13 +15,9 @@
 #include <utility>
 
 #include "access_transform.hpp"
-#include "projected_view.hpp"
+#include <layout_tiled/detail/macros.hpp>
 
-#if defined(__clang__) || defined(__GNUC__)
-#define IAI_DETAIL_ALWAYS_INLINE __attribute__((always_inline)) inline
-#else
-#define IAI_DETAIL_ALWAYS_INLINE inline
-#endif
+#include "projected_view.hpp"
 
 namespace iai::detail {
 
@@ -201,7 +197,7 @@ auto assert_no_aliases(const Output& output, const InputTuple& inputs, std::inde
 }
 
 template <class Updater, class Accumulator, class ProjectedInputs, class Coordinates, std::size_t... InputIndexes>
-IAI_DETAIL_ALWAYS_INLINE auto invoke_updater(
+IAI_ALWAYS_INLINE auto invoke_updater(
   Updater& updater,
   Accumulator& accumulator,
   const ProjectedInputs& inputs,
@@ -212,7 +208,5 @@ IAI_DETAIL_ALWAYS_INLINE auto invoke_updater(
 }
 
 } // namespace iai::detail
-
-#undef IAI_DETAIL_ALWAYS_INLINE
 
 #endif // INCLUDED_IAI_DETAIL_MD_REDUCE

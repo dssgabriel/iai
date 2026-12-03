@@ -23,17 +23,9 @@
 #include "../neighborhood.hpp"
 #include "native_tiled_execution_policy.hpp"
 #include "native_tiled_view.hpp"
-#include "projected_view.hpp"
+#include <layout_tiled/detail/macros.hpp>
 
-#if defined(__GNUC__) || defined(__clang__)
-#define IAI_STENCIL_INLINE inline __attribute__((always_inline))
-#define IAI_STENCIL_NOINLINE __attribute__((noinline))
-#define IAI_STENCIL_RESTRICT __restrict__
-#else
-#define IAI_STENCIL_INLINE inline
-#define IAI_STENCIL_NOINLINE
-#define IAI_STENCIL_RESTRICT
-#endif
+#include "projected_view.hpp"
 
 namespace iai::detail {
 
@@ -223,7 +215,7 @@ consteval auto stencil_block_shape() {
 }
 
 template <class View, std::size_t... Dimensions>
-IAI_STENCIL_INLINE auto stencil_mapping_offset(
+IAI_ALWAYS_INLINE auto stencil_mapping_offset(
   const View& view,
   const std::array<std::size_t, View::rank()>& coordinates,
   std::index_sequence<Dimensions...>
@@ -232,7 +224,7 @@ IAI_STENCIL_INLINE auto stencil_mapping_offset(
 }
 
 template <class View>
-IAI_STENCIL_INLINE auto stencil_strides(const View& view) {
+IAI_ALWAYS_INLINE auto stencil_strides(const View& view) {
   std::array<std::size_t, View::rank()> result{};
   if constexpr (recognized_layout_tiled_mdspan<View>) {
     using decomposition = native_tile_decomposition<typename View::mapping_type>;
@@ -259,13 +251,13 @@ struct stencil_affine_access {
   std::array<std::size_t, View::rank()> strides; // NOLINT(misc-non-private-member-variables-in-classes)
 
   template <std::size_t Point = 0>
-  IAI_STENCIL_INLINE auto at(std::size_t relative) const -> decltype(auto) {
+  IAI_ALWAYS_INLINE auto at(std::size_t relative) const -> decltype(auto) {
     return accessor.access(handle, origins[Point] + relative);
   }
 };
 
 template <class View>
-IAI_STENCIL_INLINE auto
+IAI_ALWAYS_INLINE auto
 bind_stencil_origin(const View& view, const std::array<std::size_t, View::rank()>& coordinates) {
   return stencil_affine_access<View>{
     view.accessor(),
@@ -276,7 +268,7 @@ bind_stencil_origin(const View& view, const std::array<std::size_t, View::rank()
 }
 
 template <std::size_t Point, class Input, class Points>
-IAI_STENCIL_INLINE auto
+IAI_ALWAYS_INLINE auto
 stencil_point_origin(const Input& input, const Points& points, const std::array<std::size_t, Points::rank>& begin) {
   auto shifted = begin;
   for (std::size_t d = 0; d < Points::rank; ++d) {
@@ -286,7 +278,7 @@ stencil_point_origin(const Input& input, const Points& points, const std::array<
 }
 
 template <class Input, class Points, std::size_t... P>
-IAI_STENCIL_INLINE auto bind_stencil_inputs(
+IAI_ALWAYS_INLINE auto bind_stencil_inputs(
   const Input& input,
   const Points& points,
   const std::array<std::size_t, Points::rank>& begin,
@@ -308,7 +300,7 @@ template <class Binding, class Updater>
 inline constexpr bool is_projected_stencil_updater<projected_stencil_updater<Binding, Updater>> = true;
 
 template <class Value, class Updater, class Read>
-IAI_STENCIL_INLINE auto stencil_initial(Updater& updater, Read read) -> Value {
+IAI_ALWAYS_INLINE auto stencil_initial(Updater& updater, Read read) -> Value {
   if constexpr (is_projected_stencil_updater<std::remove_cvref_t<Updater>>) {
     return updater.initialize(read);
   } else {
@@ -319,14 +311,14 @@ IAI_STENCIL_INLINE auto stencil_initial(Updater& updater, Read read) -> Value {
 // Shared initialization and commit for raw/projected output roles. The
 // destination stays unrestricted: callbacks may capture their own output.
 template <class Value, class Updater, class Destination, class Neighbors>
-IAI_STENCIL_INLINE void stencil_apply(Updater& updater, Destination destination, Neighbors neighbors) {
+IAI_ALWAYS_INLINE void stencil_apply(Updater& updater, Destination destination, Neighbors neighbors) {
   auto result = stencil_initial<Value>(updater, destination);
   std::invoke(updater, result, neighbors());
   destination() = std::move(result);
 }
 
 template <class Output, class Input, class Updater, std::size_t Count, std::size_t... P>
-IAI_STENCIL_INLINE void stencil_update(
+IAI_ALWAYS_INLINE void stencil_update(
   const stencil_affine_access<Output>& output,
   const stencil_affine_access<Input, Count>& inputs,
   std::size_t output_offset,
@@ -342,7 +334,7 @@ IAI_STENCIL_INLINE void stencil_update(
 }
 
 template <std::size_t Length = 0, bool Simd = false, class Output, class Input, std::size_t Count, class Updater>
-IAI_STENCIL_INLINE void stencil_segment_loop(
+IAI_ALWAYS_INLINE void stencil_segment_loop(
   const stencil_affine_access<Output>& output,
   const stencil_affine_access<Input, Count>& inputs,
   std::size_t begin,
@@ -384,7 +376,7 @@ IAI_STENCIL_INLINE void stencil_segment_loop(
 }
 
 template <bool Left, bool Simd, std::size_t Depth = 0, class Output, class Input, std::size_t Count, class Updater>
-IAI_STENCIL_INLINE void stencil_affine_loop(
+IAI_ALWAYS_INLINE void stencil_affine_loop(
   const stencil_affine_access<Output>& output,
   const stencil_affine_access<Input, Count>& inputs,
   const std::array<std::size_t, Output::rank()>& extents,
@@ -423,7 +415,7 @@ IAI_STENCIL_INLINE void stencil_affine_loop(
 }
 
 template <bool Left, class Output, class Input, class Points, class Updater>
-IAI_STENCIL_INLINE void execute_stencil_region(
+IAI_ALWAYS_INLINE void execute_stencil_region(
   const Output& output,
   const Input& input,
   const Points& points,
@@ -866,7 +858,7 @@ auto bind_stencil_source_tiles(
 }
 
 template <std::size_t Point, class Input, class Points, class Cache>
-IAI_STENCIL_INLINE auto stencil_native_row_origin(
+IAI_ALWAYS_INLINE auto stencil_native_row_origin(
   const stencil_native_plan<Points::rank, Points::size>& plan,
   const Cache& cache,
   const std::array<std::size_t, Points::rank>& tile,
@@ -976,7 +968,7 @@ inline constexpr auto static_stencil_all_cuts = stencil_all_cuts<Input, Points>(
 );
 
 template <bool Simd, class Output, class Input, class Points, class Updater>
-IAI_STENCIL_INLINE void stencil_runtime_row(
+IAI_ALWAYS_INLINE void stencil_runtime_row(
   const stencil_affine_access<Output>& output,
   stencil_affine_access<Input, Points::size>& inputs,
   const stencil_axis_events<Points::size>& cuts,
@@ -1017,7 +1009,7 @@ IAI_STENCIL_INLINE void stencil_runtime_row(
 }
 
 template <bool Restore, class Input, std::size_t Count>
-IAI_STENCIL_INLINE void stencil_apply_event(
+IAI_ALWAYS_INLINE void stencil_apply_event(
   stencil_affine_access<Input, Count>& inputs,
   const stencil_axis_events<Count>& events,
   std::size_t event,
@@ -1065,7 +1057,7 @@ template <
   class Points,
   class Updater,
   std::size_t... P>
-IAI_STENCIL_INLINE void stencil_packet_loop(
+IAI_ALWAYS_INLINE void stencil_packet_loop(
   const stencil_affine_access<Output>& output,
   const stencil_affine_access<Input, Points::size>& inputs,
   std::size_t increment,
@@ -1235,7 +1227,7 @@ template <
   class Points,
   class Updater,
   std::size_t... P>
-IAI_STENCIL_INLINE void stencil_static_span(
+IAI_ALWAYS_INLINE void stencil_static_span(
   const stencil_affine_access<Output>& output,
   stencil_affine_access<Input, Points::size>& inputs,
   std::size_t increment,
@@ -1285,7 +1277,7 @@ IAI_STENCIL_INLINE void stencil_static_span(
 }
 
 template <bool Left, bool Simd, class Output, class Input, class Points, class Updater, std::size_t... Spans>
-IAI_STENCIL_INLINE void stencil_static_row(
+IAI_ALWAYS_INLINE void stencil_static_row(
   const stencil_affine_access<Output>& output,
   stencil_affine_access<Input, Points::size>& inputs,
   std::size_t increment,
@@ -1333,7 +1325,7 @@ template <
   class Points,
   class Cuts,
   class Updater>
-IAI_STENCIL_INLINE void stencil_native_rows(
+IAI_ALWAYS_INLINE void stencil_native_rows(
   const stencil_affine_access<Output>& output,
   stencil_affine_access<Input, Points::size>& inputs,
   const stencil_box<Points::rank>& box,
@@ -1445,9 +1437,9 @@ consteval auto stencil_raw_packet_rows() -> bool {
 // into the view-based piece loses the alias information needed for packet SLP.
 // The extra boundary is per physical piece, never per output or packet.
 template <bool Left, class Output, class Input, class Points, class Cuts, class Updater>
-IAI_STENCIL_NOINLINE void stencil_native_packet_rows(
+IAI_NOINLINE void stencil_native_packet_rows(
   typename Output::element_type* destination,
-  typename Input::element_type* IAI_STENCIL_RESTRICT source,
+  typename Input::element_type* IAI_RESTRICT source,
   const Output& output,
   const Input& input,
   const stencil_affine_access<Output>& bound_output,
@@ -1812,9 +1804,5 @@ void dispatch_stencil(const Output& output, const Input& input, const Points& po
 }
 
 } // namespace iai::detail
-
-#undef IAI_STENCIL_INLINE
-#undef IAI_STENCIL_NOINLINE
-#undef IAI_STENCIL_RESTRICT
 
 #endif // INCLUDED_IAI_DETAIL_STENCIL

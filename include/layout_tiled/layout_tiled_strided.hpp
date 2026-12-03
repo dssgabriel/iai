@@ -96,8 +96,7 @@ struct raw_dim_input {
 };
 
 template <size_t TileExtent, class IndexType, class OffsetType>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto
-canonicalize_dim(IndexType ext, const raw_dim_input<IndexType>& input) noexcept
+IAI_HOST_DEVICE inline constexpr auto canonicalize_dim(IndexType ext, const raw_dim_input<IndexType>& input) noexcept
   -> canonical_dim_params<IndexType, OffsetType> {
   if (ext <= IndexType{1}) {
     return canonical_dim_params<IndexType, OffsetType>{};
@@ -170,7 +169,7 @@ canonicalize_dim(IndexType ext, const raw_dim_input<IndexType>& input) noexcept
 }
 
 template <class DstExtents>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto extents_empty(const DstExtents& exts) noexcept -> bool {
+IAI_HOST_DEVICE inline constexpr auto extents_empty(const DstExtents& exts) noexcept -> bool {
   for (typename DstExtents::rank_type r = 0; r < DstExtents::rank(); ++r) {
     if (exts.extent(r) == 0) {
       return true;
@@ -280,7 +279,7 @@ struct raw_tiled_params {
 };
 
 template <size_t... TileExtents, tiled_mapping Mapping>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto compute_base_raw_params(const Mapping& src) noexcept
+IAI_HOST_DEVICE inline constexpr auto compute_base_raw_params(const Mapping& src) noexcept
   -> raw_tiled_params<typename Mapping::index_type, Mapping::extents_type::rank()> {
   using index_type      = typename Mapping::index_type;
   using rank_type       = typename Mapping::rank_type;
@@ -380,7 +379,7 @@ template <
   size_t SrcRank,
   class DstExtents,
   class Slice>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto compute_canonical_sub_dim(
+IAI_HOST_DEVICE inline constexpr auto compute_canonical_sub_dim(
   const DstExtents& dst_ext,
   const raw_tiled_params<IndexType, SrcRank>& src_params,
   Slice slice
@@ -411,7 +410,7 @@ template <
   size_t SubRank,
   class DstExtents,
   class Slice>
-LAYOUT_TILED_INLINE_FUNCTION constexpr void assign_sub_dim(
+IAI_HOST_DEVICE inline constexpr void assign_sub_dim(
   const DstExtents& dst_ext,
   const raw_tiled_params<IndexType, SrcRank>& src_params,
   Slice slice,
@@ -426,7 +425,7 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr void assign_sub_dim(
 }
 
 template <auto KeptDims, auto SrcTiles, class SrcMapping, class DstExtents, class... Slices, size_t... Is>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto build_sub_mapping_impl(
+IAI_HOST_DEVICE inline constexpr auto build_sub_mapping_impl(
   const DstExtents& dst_ext,
   size_t base_offset,
   bool is_empty,
@@ -474,7 +473,7 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr auto build_sub_mapping_impl(
 }
 
 template <size_t... TileExtents, class Mapping>
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto extract_raw_params(const Mapping& src) noexcept
+IAI_HOST_DEVICE inline constexpr auto extract_raw_params(const Mapping& src) noexcept
   -> raw_tiled_params<typename Mapping::index_type, Mapping::extents_type::rank()> {
   if constexpr (tiled_mapping<Mapping>) {
     return compute_base_raw_params<TileExtents...>(src);
@@ -485,7 +484,7 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr auto extract_raw_params(const Mapping& sr
 
 template <size_t... SrcTileExtents, class SrcMapping, canonical_slice<typename SrcMapping::index_type>... Slices>
   requires (sizeof...(Slices) == SrcMapping::extents_type::rank())
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto make_sub_mapping_impl(const SrcMapping& src, Slices... slices) {
+IAI_HOST_DEVICE inline constexpr auto make_sub_mapping_impl(const SrcMapping& src, Slices... slices) {
   using index_type = typename SrcMapping::index_type;
 
   // Fast path 1: slicing with all full_extent returns the source mapping unchanged.
@@ -520,7 +519,7 @@ LAYOUT_TILED_INLINE_FUNCTION constexpr auto make_sub_mapping_impl(const SrcMappi
 
 template <size_t... TileExtents, tiled_mapping Mapping, canonical_slice<typename Mapping::index_type>... Slices>
   requires (sizeof...(Slices) == Mapping::extents_type::rank())
-LAYOUT_TILED_INLINE_FUNCTION constexpr auto make_sub_tiled_mapping(const Mapping& src, Slices... slices) {
+IAI_HOST_DEVICE inline constexpr auto make_sub_tiled_mapping(const Mapping& src, Slices... slices) {
   return make_sub_mapping_impl<TileExtents...>(src, slices...);
 }
 
@@ -591,8 +590,7 @@ public:
     using rank_type    = typename extents_type::rank_type;
     using layout_type  = layout_tiled_strided<TileExtents...>;
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    constexpr mapping() noexcept {
+    IAI_HOST_DEVICE inline constexpr mapping() noexcept {
       slice_strides_.fill(tile_offset_type{1});
       if (empty()) {
         return;
@@ -600,21 +598,17 @@ public:
       init_default_dims(std::make_index_sequence<rank_>());
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    constexpr mapping(const mapping&) noexcept = default;
-    LAYOUT_TILED_INLINE_FUNCTION
-    constexpr auto operator=(const mapping&) noexcept -> mapping& = default;
-    LAYOUT_TILED_INLINE_FUNCTION
-    constexpr mapping(mapping&&) noexcept = default;
-    LAYOUT_TILED_INLINE_FUNCTION
-    constexpr auto operator=(mapping&&) noexcept -> mapping& = default;
-    LAYOUT_TILED_INLINE_FUNCTION
-    constexpr ~mapping() noexcept = default;
+    IAI_HOST_DEVICE inline constexpr mapping(const mapping&) noexcept                    = default;
+    IAI_HOST_DEVICE inline constexpr auto operator=(const mapping&) noexcept -> mapping& = default;
+    IAI_HOST_DEVICE inline constexpr mapping(mapping&&) noexcept                         = default;
+    IAI_HOST_DEVICE inline constexpr auto operator=(mapping&&) noexcept -> mapping&      = default;
+    IAI_HOST_DEVICE inline constexpr ~mapping() noexcept                                 = default;
 
     template <detail::extents_specialization OtherExtents>
       requires std::constructible_from<extents_type, OtherExtents>
-    explicit(!std::convertible_to<OtherExtents, extents_type>) LAYOUT_TILED_INLINE_FUNCTION
-      constexpr mapping(const layout_tiled_strided<TileExtents...>::template mapping<OtherExtents>& other) noexcept :
+    explicit(!std::convertible_to<OtherExtents, extents_type>) IAI_HOST_DEVICE inline constexpr mapping(
+      const layout_tiled_strided<TileExtents...>::template mapping<OtherExtents>& other
+    ) noexcept :
         extents_(other.extents()) {
       slice_strides_.fill(tile_offset_type{1});
       assert(std::in_range<index_type>(other.required_span_size()));
@@ -640,8 +634,8 @@ public:
       requires (OtherMapping::extents_type::rank() == rank_)
                && (OtherMapping::textents() == std::array<typename OtherMapping::index_type, rank_>{static_cast<typename OtherMapping::index_type>(TileExtents)...})
                && std::constructible_from<extents_type, typename OtherMapping::extents_type>
-    explicit(!std::convertible_to<typename OtherMapping::extents_type, extents_type>) LAYOUT_TILED_INLINE_FUNCTION
-      constexpr mapping(const OtherMapping& other) noexcept :
+    explicit(!std::convertible_to<typename OtherMapping::extents_type, extents_type>) IAI_HOST_DEVICE
+      inline constexpr mapping(const OtherMapping& other) noexcept :
         extents_(other.extents()) {
       slice_strides_.fill(tile_offset_type{1});
       assert(std::in_range<index_type>(other.required_span_size()));
@@ -653,11 +647,11 @@ public:
     }
 
     /* --- REQUIRED LAYOUT MAPPING MEMBERS --- */
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto extents() const noexcept -> const extents_type& {
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto extents() const noexcept -> const extents_type& {
       return extents_;
     }
 
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto required_span_size() const noexcept -> index_type {
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto required_span_size() const noexcept -> index_type {
       if (empty()) {
         return index_type{0};
       }
@@ -666,32 +660,28 @@ public:
 
     template <class... SubIdxs>
       requires (rank_ == sizeof...(SubIdxs)) && (detail::index_convertible<SubIdxs, index_type> && ...)
-    LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto operator()(SubIdxs... sub_idxs) const noexcept -> index_type {
+    IAI_ALWAYS_INLINE constexpr auto operator()(SubIdxs... sub_idxs) const noexcept -> index_type {
       return eval_offset_impl(std::make_index_sequence<rank_>(), std::move(sub_idxs)...);
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    static constexpr auto is_always_unique() noexcept -> bool {
+    IAI_HOST_DEVICE inline static constexpr auto is_always_unique() noexcept -> bool {
       return true;
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    static constexpr auto is_always_exhaustive() noexcept -> bool {
+    IAI_HOST_DEVICE inline static constexpr auto is_always_exhaustive() noexcept -> bool {
       return detail::static_extents_empty<extents_type>() || detail::static_extents_unit<extents_type>();
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    static constexpr auto is_always_strided() noexcept -> bool {
+    IAI_HOST_DEVICE inline static constexpr auto is_always_strided() noexcept -> bool {
       return detail::static_extents_empty<extents_type>() || detail::static_extents_unit<extents_type>()
              || ((TileExtents == 1) && ...);
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    static constexpr auto is_unique() noexcept -> bool {
+    IAI_HOST_DEVICE inline static constexpr auto is_unique() noexcept -> bool {
       return true;
     }
 
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto is_exhaustive() const noexcept -> bool {
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_exhaustive() const noexcept -> bool {
       if (empty()) {
         return true;
       }
@@ -702,7 +692,7 @@ public:
       return static_cast<index_type>(max_offset_impl(std::make_index_sequence<rank_>()) + index_type{1}) == domain;
     }
 
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto is_strided() const noexcept -> bool {
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_strided() const noexcept -> bool {
       if (empty()) {
         return true;
       }
@@ -714,7 +704,7 @@ public:
       return true;
     }
 
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto stride(rank_type r) const noexcept -> index_type {
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto stride(rank_type r) const noexcept -> index_type {
       assert(is_strided());
       assert(r < rank_);
       if (empty()) {
@@ -725,7 +715,7 @@ public:
 
     template <detail::extents_specialization OtherExtents>
       requires (rank_ == OtherExtents::rank())
-    LAYOUT_TILED_INLINE_FUNCTION friend constexpr auto operator==(
+    IAI_HOST_DEVICE inline friend constexpr auto operator==(
       const mapping& lhs,
       const layout_tiled_strided<TileExtents...>::template mapping<OtherExtents>& rhs
     ) noexcept -> bool {
@@ -749,19 +739,17 @@ public:
 
     template <class... SliceSpecifiers>
       requires (rank_ == sizeof...(SliceSpecifiers)) && (detail::canonical_slice<SliceSpecifiers, index_type> && ...)
-    LAYOUT_TILED_INLINE_FUNCTION
-      friend constexpr auto submdspan_mapping(const mapping& src, SliceSpecifiers... slices) {
+    IAI_HOST_DEVICE inline friend constexpr auto submdspan_mapping(const mapping& src, SliceSpecifiers... slices) {
       return detail::make_sub_mapping_impl<TileExtents...>(src, slices...);
     }
 
     /* --- PUBLIC HELPER MEMBERS --- */
-    LAYOUT_TILED_INLINE_FUNCTION
-    static constexpr auto textents() noexcept -> std::array<index_type, sizeof...(TileExtents)> {
+    IAI_HOST_DEVICE inline static constexpr auto textents() noexcept
+      -> std::array<index_type, sizeof...(TileExtents)> {
       return textents_;
     }
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    static constexpr auto textent(rank_type i) noexcept -> index_type {
+    IAI_HOST_DEVICE inline static constexpr auto textent(rank_type i) noexcept -> index_type {
       assert(i < rank_);
       return textents_[static_cast<size_t>(i)];
     }
@@ -769,10 +757,10 @@ public:
   private:
     static constexpr std::array<index_type, rank_> textents_{static_cast<index_type>(TileExtents)...};
     template <size_t... OtherTiles, class OtherMapping>
-    friend LAYOUT_TILED_INLINE_FUNCTION constexpr auto detail::extract_raw_params(const OtherMapping&) noexcept
+    friend IAI_HOST_DEVICE inline constexpr auto detail::extract_raw_params(const OtherMapping&) noexcept
       -> detail::raw_tiled_params<typename OtherMapping::index_type, OtherMapping::extents_type::rank()>;
 
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto to_raw_params() const noexcept
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto to_raw_params() const noexcept
       -> detail::raw_tiled_params<index_type, rank_> {
       detail::raw_tiled_params<index_type, rank_> raw{};
       for (size_t r = 0; r < rank_; ++r) {
@@ -785,7 +773,7 @@ public:
     }
 
     template <auto KeptDims, auto SrcTiles, class SrcMapping, class DstExtents, class... Slices, size_t... Is>
-    friend LAYOUT_TILED_INLINE_FUNCTION constexpr auto detail::build_sub_mapping_impl(
+    friend IAI_HOST_DEVICE inline constexpr auto detail::build_sub_mapping_impl(
       const DstExtents&,
       size_t,
       bool,
@@ -794,8 +782,7 @@ public:
       Slices...
     );
 
-    LAYOUT_TILED_INLINE_FUNCTION
-    constexpr mapping(
+    IAI_HOST_DEVICE inline constexpr mapping(
       const extents_type& exts,
       const detail::compact_tiled_params<index_type, tile_offset_type, rank_>& params
     ) noexcept :
@@ -806,7 +793,7 @@ public:
         slice_strides_(params.slice_strides) {}
 
     template <size_t... Is>
-    LAYOUT_TILED_INLINE_FUNCTION constexpr void init_default_dims(std::index_sequence<Is...>) noexcept {
+    IAI_HOST_DEVICE inline constexpr void init_default_dims(std::index_sequence<Is...>) noexcept {
       constexpr std::array<size_t, rank_> tiles{TileExtents...};
       std::array<index_type, rank_> inner_strides{};
       std::array<index_type, rank_> outer_strides{};
@@ -840,7 +827,7 @@ public:
     }
 
     template <class OtherIndexType, size_t... Is>
-    LAYOUT_TILED_INLINE_FUNCTION constexpr void
+    IAI_HOST_DEVICE inline constexpr void
     init_from_raw(const detail::raw_tiled_params<OtherIndexType, rank_>& raw, std::index_sequence<Is...>) noexcept {
       ((assert(std::in_range<index_type>(raw.tile_jumps[Is])),
         assert(std::in_range<index_type>(raw.elem_steps[Is])),
@@ -854,7 +841,7 @@ public:
     }
 
     template <size_t Dim>
-    LAYOUT_TILED_INLINE_FUNCTION constexpr void
+    IAI_HOST_DEVICE inline constexpr void
     assign_canonical_dim(const detail::raw_dim_input<index_type>& input) noexcept {
       const auto canon = detail::canonicalize_dim<TileExtents...[Dim], index_type, tile_offset_type>(
         extents_.extent(static_cast<rank_type>(Dim)),
@@ -867,8 +854,7 @@ public:
     }
 
     template <size_t Dim>
-    [[nodiscard]] LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto dim_offset(index_type idx) const noexcept
-      -> index_type {
+    [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto dim_offset(index_type idx) const noexcept -> index_type {
       using uindex_t = std::make_unsigned_t<index_type>;
       const auto u   = static_cast<uindex_t>(idx);
       if constexpr (TileExtents...[Dim] == 1) {
@@ -886,8 +872,8 @@ public:
     }
 
     template <size_t... Is, class... SubIdxs>
-    LAYOUT_TILED_FORCE_INLINE_FUNCTION constexpr auto
-    eval_offset_impl(std::index_sequence<Is...>, SubIdxs&&... sub_idxs) const noexcept -> index_type {
+    IAI_ALWAYS_INLINE constexpr auto eval_offset_impl(std::index_sequence<Is...>, SubIdxs&&... sub_idxs) const noexcept
+      -> index_type {
       return static_cast<index_type>((
         dim_offset<Is>(detail::convert_and_check_idx<index_type>(extents_.extent(Is), std::forward<SubIdxs>(sub_idxs)))
         + ...
@@ -895,12 +881,12 @@ public:
     }
 
     template <size_t... Is>
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto
-    max_offset_impl(std::index_sequence<Is...>) const noexcept -> index_type {
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto max_offset_impl(std::index_sequence<Is...>) const noexcept
+      -> index_type {
       return static_cast<index_type>((dim_offset<Is>(static_cast<index_type>(extents_.extent(Is) - 1)) + ...));
     }
 
-    [[nodiscard]] LAYOUT_TILED_INLINE_FUNCTION constexpr auto empty() const noexcept -> bool {
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto empty() const noexcept -> bool {
       return detail::extents_empty(extents_);
     }
 

@@ -12,23 +12,9 @@
 #include <utility>
 
 #include "native_tiled_execution_policy.hpp"
+#include <layout_tiled/detail/macros.hpp>
+
 #include "native_tiled_reduce.hpp"
-
-#if defined(__clang__) || defined(__GNUC__)
-#define IAI_NATIVE_FRAGMENT_ALWAYS_INLINE __attribute__((always_inline)) inline
-#define IAI_NATIVE_FRAGMENT_INLINE_CALLBACK __attribute__((always_inline))
-#else
-#define IAI_NATIVE_FRAGMENT_ALWAYS_INLINE inline
-#define IAI_NATIVE_FRAGMENT_INLINE_CALLBACK
-#endif
-
-// Clang needs one fragment lifetime in a stable optimization scope. Preserve
-// GCC's existing fusion of the leaf into the surrounding tile traversal.
-#if defined(__clang__)
-#define IAI_NATIVE_FRAGMENT_LEAF __attribute__((noinline))
-#else
-#define IAI_NATIVE_FRAGMENT_LEAF IAI_NATIVE_FRAGMENT_ALWAYS_INLINE
-#endif
 
 namespace iai::detail {
 
@@ -97,7 +83,7 @@ struct native_fragment_shape {
 };
 
 template <std::size_t Depth, class Output, std::size_t ProblemRank, class Function>
-IAI_NATIVE_FRAGMENT_ALWAYS_INLINE auto for_each_native_fragment_plane(
+IAI_ALWAYS_INLINE auto for_each_native_fragment_plane(
   const std::array<std::size_t, ProblemRank>& tile_extents,
   std::array<std::size_t, ProblemRank>& local_coordinates,
   Function& function
@@ -121,13 +107,13 @@ IAI_NATIVE_FRAGMENT_ALWAYS_INLINE auto for_each_native_fragment_plane(
 }
 
 template <class Function, std::size_t... Indexes>
-IAI_NATIVE_FRAGMENT_ALWAYS_INLINE auto static_for_impl(Function& function, std::index_sequence<Indexes...>) -> void {
+IAI_ALWAYS_INLINE auto static_for_impl(Function& function, std::index_sequence<Indexes...>) -> void {
   (function.template operator()<Indexes>(), ...);
 }
 
 template <std::size_t Count, class Function>
 // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
-IAI_NATIVE_FRAGMENT_ALWAYS_INLINE auto static_for(Function&& function) -> void {
+IAI_ALWAYS_INLINE auto static_for(Function&& function) -> void {
   static_for_impl(function, std::make_index_sequence<Count>());
 }
 
@@ -139,14 +125,13 @@ struct native_fragment_input_row {
   Accessor accessor;                          // NOLINT(misc-non-private-member-variables-in-classes)
   std::size_t offset;                         // NOLINT(misc-non-private-member-variables-in-classes)
 
-  IAI_NATIVE_FRAGMENT_ALWAYS_INLINE auto at(std::size_t column) const -> decltype(auto) {
+  IAI_ALWAYS_INLINE auto at(std::size_t column) const -> decltype(auto) {
     return accessor.access(handle, offset + column * Stride);
   }
 };
 
 template <std::size_t Axis, class Tile, class Coordinates>
-IAI_NATIVE_FRAGMENT_ALWAYS_INLINE auto
-bind_native_fragment_input_row(const Tile& tile, const Coordinates& coordinates) {
+IAI_ALWAYS_INLINE auto bind_native_fragment_input_row(const Tile& tile, const Coordinates& coordinates) {
   using binding            = typename Tile::binding_type;
   using view_type          = typename Tile::tile_type;
   constexpr auto dimension = dimension_for_axis<binding>(Axis);
@@ -170,11 +155,11 @@ bind_native_fragment_input_row(const Tile& tile, const Coordinates& coordinates)
 }
 
 template <std::size_t Columns, class Value, class Inputs, class Updater, std::size_t... Is>
-IAI_NATIVE_FRAGMENT_ALWAYS_INLINE auto
+IAI_ALWAYS_INLINE auto
 update_native_fragment_row(Value* fragment, const Inputs& inputs, Updater& updater, std::index_sequence<Is...>)
   -> void {
   // Only the policy-bounded register fragment is expanded, never physical K.
-  static_for<Columns>([&]<std::size_t Column>() IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
+  static_for<Columns>([&]<std::size_t Column>() IAI_ALWAYS_INLINE_ATTR -> auto {
     std::invoke(updater, fragment[Column], std::as_const(std::get<Is>(inputs).at(Column))...);
   });
 }
@@ -189,31 +174,39 @@ template <
   class OutputTile,
   class InputRangeTuple,
   class Updater>
-IAI_NATIVE_FRAGMENT_LEAF auto execute_full_native_fragment(
-  const std::size_t row_begin,
-  const std::size_t column_begin,
-  const std::array<std::size_t, ProblemRank>& tile_counts,
-  const std::array<std::size_t, ProblemRank>& /* physical_extents */,
-  const std::array<std::size_t, ProblemRank>& output_tile_coordinates,
-  std::array<std::size_t, ProblemRank> local_coordinates,
-  const Output& output,
-  const OutputTile& source_output_tile,
-  const InputRangeTuple& input_ranges,
-  Updater& updater
-) -> void {
+// Clang needs one fragment lifetime in a stable optimization scope. Preserve
+// GCC's existing fusion of the leaf into the surrounding tile traversal.
+#if defined(__clang__)
+IAI_NOINLINE
+#else
+IAI_ALWAYS_INLINE
+#endif
+  auto
+  execute_full_native_fragment(
+    const std::size_t row_begin,
+    const std::size_t column_begin,
+    const std::array<std::size_t, ProblemRank>& tile_counts,
+    const std::array<std::size_t, ProblemRank>& /* physical_extents */,
+    const std::array<std::size_t, ProblemRank>& output_tile_coordinates,
+    std::array<std::size_t, ProblemRank> local_coordinates,
+    const Output& output,
+    const OutputTile& source_output_tile,
+    const InputRangeTuple& input_ranges,
+    Updater& updater
+  ) -> void {
   using extent_bindings = decltype(std::tuple_cat(std::declval<std::tuple<Output>>(), std::declval<InputTuple>()));
   static constexpr auto tile_extents = common_native_tile_extents<ProblemRank, extent_bindings>(
     std::make_index_sequence<std::tuple_size_v<InputTuple> + 1>()
   );
 
-  auto execute = [&](const auto& output_tile) IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
+  auto execute = [&](const auto& output_tile) IAI_ALWAYS_INLINE_ATTR -> auto {
     using value_type                    = typename Output::value_type;
     constexpr std::size_t simd_axis     = native_fragment_vector_axis<Output>();
     constexpr std::size_t unrolled_axis = native_fragment_row_axis<Output>();
     std::array<std::array<value_type, Columns>, Rows> fragment;
 
-    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
-      static_for<Columns>([&]<std::size_t column>() IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Columns>([&]<std::size_t column>() IAI_ALWAYS_INLINE_ATTR -> auto {
         if constexpr (Output::axes_type::size > 1) {
           local_coordinates[unrolled_axis] = row_begin + Row;
         }
@@ -223,9 +216,9 @@ IAI_NATIVE_FRAGMENT_LEAF auto execute_full_native_fragment(
     });
 
     auto tile_coordinates = output_tile_coordinates;
-    auto update           = [&](const auto& input_tiles, const auto& reduction_local_coordinates)
-                    IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
-      static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
+    auto update
+      = [&](const auto& input_tiles, const auto& reduction_local_coordinates) IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
         auto element_coordinates = reduction_local_coordinates;
         if constexpr (Output::axes_type::size > 1) {
           element_coordinates[unrolled_axis] = row_begin + Row;
@@ -253,8 +246,8 @@ IAI_NATIVE_FRAGMENT_LEAF auto execute_full_native_fragment(
       update
     );
 
-    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
-      static_for<Columns>([&]<std::size_t column>() IAI_NATIVE_FRAGMENT_INLINE_CALLBACK -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Columns>([&]<std::size_t column>() IAI_ALWAYS_INLINE_ATTR -> auto {
         if constexpr (Output::axes_type::size > 1) {
           local_coordinates[unrolled_axis] = row_begin + Row;
         }
@@ -416,9 +409,5 @@ auto host_complete_native_fragment_reduce(const Output& output, const InputTuple
 }
 
 } // namespace iai::detail
-
-#undef IAI_NATIVE_FRAGMENT_ALWAYS_INLINE
-#undef IAI_NATIVE_FRAGMENT_INLINE_CALLBACK
-#undef IAI_NATIVE_FRAGMENT_LEAF
 
 #endif // INCLUDED_IAI_DETAIL_NATIVE_TILED_FRAGMENT_REDUCE

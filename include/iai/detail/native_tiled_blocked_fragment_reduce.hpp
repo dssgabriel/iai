@@ -11,28 +11,14 @@
 #include <utility>
 
 #include "native_tiled_cache_block.hpp"
+#include <layout_tiled/detail/macros.hpp>
+
 #include "native_tiled_fragment_reduce.hpp"
-
-#if defined(__clang__) || defined(__GNUC__)
-#define IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE __attribute__((always_inline)) inline
-#define IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK __attribute__((always_inline))
-#else
-#define IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE inline
-#define IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK
-#endif
-
-// Clang needs one fragment lifetime in a stable optimization scope. Preserve
-// GCC's existing fusion of the leaf into the surrounding tile traversal.
-#if defined(__clang__)
-#define IAI_NATIVE_BLOCKED_FRAGMENT_LEAF __attribute__((noinline))
-#else
-#define IAI_NATIVE_BLOCKED_FRAGMENT_LEAF IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE
-#endif
 
 namespace iai::detail {
 
 template <class Output, class OutputTile, std::size_t ProblemRank>
-IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE auto initialize_owned_native_output_tile(
+IAI_ALWAYS_INLINE auto initialize_owned_native_output_tile(
   const Output& output,
   const OutputTile& output_tile,
   const std::array<std::size_t, ProblemRank>& tile_extents
@@ -55,15 +41,23 @@ template <
   class OutputTile,
   class InputTiles,
   class Updater>
-IAI_NATIVE_BLOCKED_FRAGMENT_LEAF auto execute_full_native_reduction_tile_fragment(
-  const std::size_t row_begin,
-  const std::size_t column_begin,
-  const std::array<std::size_t, ProblemRank>& /* physical_extents */,
-  std::array<std::size_t, ProblemRank> local_coordinates,
-  const OutputTile& source_output_tile,
-  const InputTiles& input_tiles,
-  Updater& updater
-) -> void {
+// Clang needs one fragment lifetime in a stable optimization scope. Preserve
+// GCC's existing fusion of the leaf into the surrounding tile traversal.
+#if defined(__clang__)
+IAI_NOINLINE
+#else
+IAI_ALWAYS_INLINE
+#endif
+  auto
+  execute_full_native_reduction_tile_fragment(
+    const std::size_t row_begin,
+    const std::size_t column_begin,
+    const std::array<std::size_t, ProblemRank>& /* physical_extents */,
+    std::array<std::size_t, ProblemRank> local_coordinates,
+    const OutputTile& source_output_tile,
+    const InputTiles& input_tiles,
+    Updater& updater
+  ) -> void {
   using extent_bindings              = decltype(std::tuple_cat(
     std::declval<std::tuple<typename OutputTile::binding_type>>(),
     std::declval<InputTuple>()
@@ -72,15 +66,15 @@ IAI_NATIVE_BLOCKED_FRAGMENT_LEAF auto execute_full_native_reduction_tile_fragmen
     std::make_index_sequence<std::tuple_size_v<InputTuple> + 1>()
   );
 
-  auto execute = [&](const auto& output_tile) IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+  auto execute = [&](const auto& output_tile) IAI_ALWAYS_INLINE_ATTR -> auto {
     using output_type                   = typename OutputTile::binding_type;
     using value_type                    = typename output_type::value_type;
     constexpr std::size_t simd_axis     = native_fragment_vector_axis<output_type>();
     constexpr std::size_t unrolled_axis = native_fragment_row_axis<output_type>();
     std::array<std::array<value_type, Columns>, Rows> fragment;
 
-    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
-      static_for<Columns>([&]<std::size_t column>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Columns>([&]<std::size_t column>() IAI_ALWAYS_INLINE_ATTR -> auto {
         if constexpr (output_type::axes_type::size > 1) {
           local_coordinates[unrolled_axis] = row_begin + Row;
         }
@@ -89,9 +83,8 @@ IAI_NATIVE_BLOCKED_FRAGMENT_LEAF auto execute_full_native_reduction_tile_fragmen
       });
     });
 
-    auto update
-      = [&](const auto&, const auto& reduction_local_coordinates) IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
-      static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+    auto update = [&](const auto&, const auto& reduction_local_coordinates) IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
         auto element_coordinates = reduction_local_coordinates;
         if constexpr (output_type::axes_type::size > 1) {
           element_coordinates[unrolled_axis] = row_begin + Row;
@@ -117,8 +110,8 @@ IAI_NATIVE_BLOCKED_FRAGMENT_LEAF auto execute_full_native_reduction_tile_fragmen
       update
     );
 
-    static_for<Rows>([&]<std::size_t Row>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
-      static_for<Columns>([&]<std::size_t column>() IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK -> auto {
+    static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> auto {
+      static_for<Columns>([&]<std::size_t column>() IAI_ALWAYS_INLINE_ATTR -> auto {
         if constexpr (output_type::axes_type::size > 1) {
           local_coordinates[unrolled_axis] = row_begin + Row;
         }
@@ -138,7 +131,7 @@ template <
   class OutputTile,
   class InputTiles,
   class Updater>
-IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE auto execute_bound_native_reduction_tile_fragments(
+IAI_ALWAYS_INLINE auto execute_bound_native_reduction_tile_fragments(
   const std::array<std::size_t, ProblemRank>& /* physical_extents */,
   const OutputTile& output_tile,
   const InputTiles& input_tiles,
@@ -453,9 +446,5 @@ auto host_rectangular_reduction_blocked_native_fragment_reduce(
 }
 
 } // namespace iai::detail
-
-#undef IAI_NATIVE_BLOCKED_FRAGMENT_ALWAYS_INLINE
-#undef IAI_NATIVE_BLOCKED_FRAGMENT_INLINE_CALLBACK
-#undef IAI_NATIVE_BLOCKED_FRAGMENT_LEAF
 
 #endif // INCLUDED_IAI_DETAIL_NATIVE_TILED_BLOCKED_FRAGMENT_REDUCE

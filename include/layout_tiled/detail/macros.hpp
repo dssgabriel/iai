@@ -6,17 +6,18 @@
 
 #if defined(LAYOUT_TILED_ENABLE_DEVICE_OFFLOAD) && defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
-#define LAYOUT_TILED_IMPL_HOST_DEVICE MDSPAN_IMPL_HOST_DEVICE
-#define LAYOUT_TILED_FORCE_INLINE_FUNCTION MDSPAN_FORCE_INLINE_FUNCTION
-#define LAYOUT_TILED_INLINE_FUNCTION MDSPAN_INLINE_FUNCTION
+#define IAI_HOST_DEVICE MDSPAN_IMPL_HOST_DEVICE
+#define IAI_ALWAYS_INLINE MDSPAN_FORCE_INLINE_FUNCTION
+#elif defined(__CUDACC__) || defined(__HIPCC__)
+#define IAI_HOST_DEVICE __host__ __device__
+#define IAI_ALWAYS_INLINE __host__ __device__ [[gnu::always_inline]] inline
 #else
-#define LAYOUT_TILED_IMPL_HOST_DEVICE
-#if defined(__GNUC__) || defined(__clang__)
-#define LAYOUT_TILED_FORCE_INLINE_FUNCTION [[gnu::always_inline]] inline
-#else
-#define LAYOUT_TILED_FORCE_INLINE_FUNCTION inline
+#define IAI_HOST_DEVICE
+#define IAI_ALWAYS_INLINE [[gnu::always_inline]] inline
 #endif
-#define LAYOUT_TILED_INLINE_FUNCTION inline
-#endif
+
+#define IAI_ALWAYS_INLINE_ATTR __attribute__((always_inline))
+#define IAI_NOINLINE [[gnu::noinline]]
+#define IAI_RESTRICT __restrict__
 
 #endif // INCLUDED_LAYOUT_TILED_DETAIL_MACROS
