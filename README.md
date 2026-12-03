@@ -76,7 +76,25 @@ You may also ask questions or file bug reports on the [issue tracker](https://gi
 
 ### Testing
 
-**Build & run the tests:**
+**Using CMake workflow presets (`CMakePresets.json`):**
+Presets are compiler-agnostic and pick up `CXX` (or a Spack environment / gitignored `CMakeUserPresets.json`):
+
+```bash
+cmake --list-presets=all
+
+# Standard library C++26 <mdspan> (Debug or Release)
+CXX=g++ cmake --workflow --preset std-debug
+CXX=g++ cmake --workflow --preset std-release
+
+# Kokkos reference mdspan
+CXX=clang++ cmake --workflow --preset kokkos-release
+
+# Debug sanitizers (ASan+UBSan and TSan+OpenMP)
+CXX=clang++ cmake --workflow --preset asan-ubsan
+CXX=clang++ cmake --workflow --preset tsan
+```
+
+**Or manually:**
 ```bash
 cmake -B <BUILDDIR> -DIAI_BUILD_TESTS=ON
 cmake --build <BUILDDIR>
@@ -85,13 +103,12 @@ ctest --test-dir <BUILDDIR>
 
 ### Benchmarking
 
-There is only one benchmark for now:
-- `benchmarks/gemm`;
+Available benchmarks: `gemm`, `gemv`, `tensor_contraction`, `stencil_2d`, and `stencil_3d`.
 
 ```bash
-cmake -B <BUILDDIR> -DIAI_BUILD_BENCHMARKS=ON [-DIAI_BENCH_ENABLE_OMP=ON]
-cmake --build <BUILDDIR> --target <BENCHMARK>
-./<BUILDDIR>/benchmarks/layout_tiled.benchmarks.<BENCHMARK>
+# Timed Release benchmarks with OpenMP (or use bench-checks for validation)
+CXX=g++ cmake --workflow --preset bench
+./build/bench/benchmarks/Release/layout_tiled.benchmarks.<BENCHMARK>
 ```
 
 ## License

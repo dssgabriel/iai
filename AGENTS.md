@@ -35,6 +35,21 @@ public APIs; verify current behavior against `include/`, `tests/`, and `docs/`.
 
 Requires a C++26 compiler (**GCC or Clang**), CMake >= 3.30, and Ninja.
 
+Use the compiler-agnostic workflow presets in `CMakePresets.json` (selecting the compiler via `CXX`, a Spack environment, or a gitignored `CMakeUserPresets.json`):
+
+```bash
+cmake --list-presets=all
+
+CXX=g++ cmake --workflow --preset std-debug
+CXX=g++ cmake --workflow --preset std-release
+CXX=clang++ cmake --workflow --preset kokkos-release
+CXX=clang++ cmake --workflow --preset asan-ubsan
+CXX=clang++ cmake --workflow --preset tsan
+CXX=g++ cmake --workflow --preset bench-checks
+```
+
+Or configure manually:
+
 ```bash
 cmake -G "Ninja Multi-Config" -B build \
   -DCMAKE_CXX_COMPILER=g++ \
