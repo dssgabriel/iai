@@ -152,16 +152,39 @@ TEST(layout_rtl, index_operator_constraints) {
 }
 
 TEST(layout_rtl, stride) {
-  mapping_t m(extents_t(4, 6));
-  // layout_rtl: stride(r) = fwd_prod_of_extents<TileExtents...>(r)
-  EXPECT_EQ(m.stride(0), 1);
-  EXPECT_EQ(m.stride(1), 2);
+  const mapping_t non_strided(extents_t(4, 6));
+  EXPECT_FALSE(non_strided.is_strided());
+  EXPECT_EQ(non_strided.tstride(0), 1);
+  EXPECT_EQ(non_strided.tstride(1), 2);
+
+  // Single tile (2x3) and contiguous outer row (2x6) are globally strided.
+  const mapping_t single_tile(extents_t(2, 3));
+  EXPECT_TRUE(single_tile.is_strided());
+  EXPECT_EQ(single_tile.stride(0), 1);
+  EXPECT_EQ(single_tile.stride(1), 2);
+
+  const mapping_t strided_row(extents_t(2, 6));
+  EXPECT_TRUE(strided_row.is_strided());
+  EXPECT_EQ(strided_row.stride(0), 1);
+  EXPECT_EQ(strided_row.stride(1), 2);
+  for (size_t i = 0; i < 2; ++i) {
+    for (size_t j = 0; j < 6; ++j) {
+      EXPECT_EQ(strided_row(i, j), i * strided_row.stride(0) + j * strided_row.stride(1));
+    }
+  }
+
+  const mapping_t empty(extents_t(0, 6));
+  EXPECT_TRUE(empty.is_strided());
+  EXPECT_EQ(empty.stride(0), 0);
+  EXPECT_EQ(empty.stride(1), 0);
 }
 
 TEST(layout_rtl, helpers) {
   EXPECT_EQ((mapping_t::textents()), (std::array<size_t, 2>{2, 3}));
   EXPECT_EQ(mapping_t::textent(0), 2);
   EXPECT_EQ(mapping_t::textent(1), 3);
+  EXPECT_EQ(mapping_t::tstride(0), 1);
+  EXPECT_EQ(mapping_t::tstride(1), 2);
   EXPECT_EQ(mapping_t::tile_size(), 6);
 
   mapping_t m(extents_t(4, 6));

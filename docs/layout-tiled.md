@@ -31,11 +31,27 @@ std::mdspan<double, extents, layout> values(storage.data(), mapping);
 values[10, 20] = 1.0;
 ```
 
-Logical extents must be positive and divisible by the corresponding tile
+Logical extents must be non-negative and divisible by the corresponding tile
 extents. The rank must match the number of tile extents, and the required span
 size must be representable by the mapping's index type. Static violations are
 diagnosed at compile time where possible; dynamic preconditions are asserted
 in Debug builds and remain the caller's responsibility in Release builds.
+
+### Stridedness and stride queries
+
+The base tiled mappings follow ISO C++26 `[mdspan.layout.reqmts]` consistently
+with `layout_tiled_strided`:
+
+- `is_strided()` returns `true` when the mapping is globally affine over its
+  entire domain (e.g., empty mappings, single-tile extents, unit tile extents,
+  rank-1 views, or multi-tile views whose tile boundaries remain stride-continuous),
+  and `false` otherwise.
+- `is_always_strided()` returns `true` whenever every valid runtime extent
+  instantiation of `Extents` is guaranteed to satisfy `is_strided()`.
+- `stride(r)` has precondition `is_strided() && r < rank()` and returns the
+  global element stride along dimension `r` (`0` for empty mappings).
+- `tstride(r)` returns the compile-time intra-tile element stride along
+  dimension `r` unconditionally (paralleling `textent(r)` and `tile_size()`).
 
 The view does not own or rearrange elements. Populate or copy values through a
 view with the selected mapping; changing a view's mapping type does not convert
