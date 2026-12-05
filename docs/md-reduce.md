@@ -4,15 +4,7 @@ Include `<iai/md_reduce.hpp>` and link `iai::iai`. The current header-only host
 implementation reduces operands stored in the native tiled layouts.
 
 ```cpp
-#include <iai/md_reduce.hpp>
-
-enum : std::size_t { I, J, K };
-
-iai::md_reduce<K>(
-    iai::out<I, J>(C, 0.0),
-    iai::in<I, K>(A),
-    iai::in<K, J>(B),
-    [](auto& result, auto lhs, auto rhs) { result += lhs * rhs; });
+--8<-- "doc_examples.test.cpp:reduction"
 ```
 
 Each binding lists axes in its mdspan dimension order. In this example `K` is
@@ -32,7 +24,7 @@ constructed. The updater receives a mutable accumulator reference followed by
 input values in binding order, mutates the accumulator and returns `void`.
 
 For accumulation into an existing result, use the same expression with
-`iai::inout<I,J>(C)` in place of `iai::out<I,J>(C, 0.0)`.
+`iai::inout<I, J>(c)` in place of `iai::out<I, J>(c, 0)`.
 
 ## Shape and storage contracts
 

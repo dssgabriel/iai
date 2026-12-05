@@ -3,6 +3,7 @@ container_images
 results
 __pycache__
 .cache
+.venv
 .vscode
 .idea
 

@@ -12,6 +12,8 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -20,13 +22,13 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <print>
 #include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include <fmt/core.h>
 #include <iai/stencil.hpp>
 #include <layout_tiled/detail/macros.hpp>
 #include <layout_tiled/layout_rtl.hpp>
@@ -328,7 +330,7 @@ auto run_bench(const Config& cfg) -> int {
     "IAI-RTL-2X4X1"
   };
   if (cfg.implementation_ != "all" && std::ranges::find(labels, cfg.implementation_) == labels.end()) {
-    fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
+    std::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
     return 1;
   }
 
@@ -458,7 +460,7 @@ auto run_bench(const Config& cfg) -> int {
                                           : 64.0 * std::numeric_limits<Type>::epsilon() * point_count<Radius, Kind>
                                               * std::max(1.0, std::abs(expected));
           if (!std::isfinite(actual) || std::abs(actual - expected) > tolerance) {
-            fmt::println(
+            std::println(
               stderr,
               "error({}): [{},{},{}] expected {:.17g}, got {:.17g}",
               label,
@@ -474,7 +476,7 @@ auto run_bench(const Config& cfg) -> int {
         }
       }
     }
-    fmt::println(
+    std::println(
       stderr,
       "{}: passed (n={}, radius={}, points={}, delta={})",
       label,
@@ -497,7 +499,7 @@ auto run_bench(const Config& cfg) -> int {
   constexpr int threads = 1;
 #endif
   bench.title(
-    fmt::format(
+    std::format(
       "{0}x{0}x{0} {1}C R{2} P{3} D{4} {5}",
       n,
       threads,
@@ -540,7 +542,7 @@ auto run_bench(const Config& cfg) -> int {
   if (!cfg.output_.empty()) {
     file.open(cfg.output_, std::ios::app | std::ios::binary);
     if (!file) {
-      fmt::println(stderr, "error: cannot open '{}'", cfg.output_);
+      std::println(stderr, "error: cannot open '{}'", cfg.output_);
       return 1;
     }
     stream = &file;
@@ -601,7 +603,7 @@ auto main(int argc, char* argv[]) -> int {
       const std::string_view argument(optarg);
       const auto [end, error] = std::from_chars(argument.data(), argument.data() + argument.size(), value);
       if (error != std::errc{} || end != argument.data() + argument.size() || value == 0) {
-        fmt::println(stderr, "error: -{} requires a positive integer", static_cast<char>(opt));
+        std::println(stderr, "error: -{} requires a positive integer", static_cast<char>(opt));
         return 1;
       }
       break;
@@ -616,15 +618,15 @@ auto main(int argc, char* argv[]) -> int {
       cfg.output_ = optarg;
       break;
     case 'h':
-      fmt::print("{}", help);
+      std::print("{}", help);
       return 0;
     default:
-      fmt::print(stderr, "{}", help);
+      std::print(stderr, "{}", help);
       return 1;
     }
   }
   if (cfg.pattern_ != "star" && cfg.pattern_ != "box" && cfg.pattern_ != "asymmetric" && cfg.pattern_ != "nonlinear") {
-    fmt::println(stderr, "error: unknown pattern '{}'", cfg.pattern_);
+    std::println(stderr, "error: unknown pattern '{}'", cfg.pattern_);
     return 1;
   }
   if (cfg.pattern_ != "star" && !radius_set) {
@@ -634,7 +636,7 @@ auto main(int argc, char* argv[]) -> int {
       || cfg.n_ % TILE_L2 != 0 || cfg.d_ > (cfg.n_ - 1) / (2 * radius)
       || cfg.n_ > std::numeric_limits<size_t>::max() / sizeof(Type) / cfg.n_ / cfg.n_
       || cfg.n_ > static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max())) {
-    fmt::println(
+    std::println(
       stderr,
       "error: require radius 1 or 8, representable size divisible by 32, and 2*radius*delta < size"
     );
