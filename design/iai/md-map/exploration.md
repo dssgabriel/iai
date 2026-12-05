@@ -38,6 +38,14 @@ Kokkos makes a similar distinction between direct contiguous copies and
 elementwise copies that can convert layouts and value types:
 [Kokkos `deep_copy`](https://kokkos.org/kokkos-core-wiki/API/core/view/deep_copy.html).
 
+```mermaid
+flowchart LR
+    Copy["Logical elementwise copy"] --> Same["Same storage order"]
+    Copy --> Convert["Different storage order"]
+    Same --> Stream["Stream contiguous regions"]
+    Convert --> Traverse["Choose a layout-aware traversal"]
+```
+
 ## Other candidate applications
 
 | Candidate | Computation | What it demonstrates |

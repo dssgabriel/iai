@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -16,13 +18,13 @@
 #endif
 #include <fstream>
 #include <iostream>
+#include <print>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
-#include <fmt/core.h>
 #include <iai/detail/native_tiled_reduce_policy.hpp>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_ltl.hpp>
@@ -198,7 +200,7 @@ auto blas_gemv(const Matrix A, const Vector x, Output y) -> void {
 auto run_bench(const Config& cfg) -> int {
 #if defined(IAI_BENCH_OPENBLAS) && !defined(IAI_BENCH_ENABLE_CHECKS)
   if (cfg.implementation_.empty() || cfg.implementation_ == "blas") {
-    fmt::println(stderr, "OpenBLAS threads: {}", openblas_get_num_threads());
+    std::println(stderr, "OpenBLAS threads: {}", openblas_get_num_threads());
   }
 #endif
 
@@ -262,9 +264,9 @@ auto run_bench(const Config& cfg) -> int {
   ankerl::nanobench::Bench benchmark;
   benchmark.output(nullptr);
 #if defined(IAI_BENCH_ENABLE_OMP)
-  benchmark.title(fmt::format("{0}x{0} GEMV {1}C", n, omp_get_max_threads())).timeUnit(1s, "s").relative(true);
+  benchmark.title(std::format("{0}x{0} GEMV {1}C", n, omp_get_max_threads())).timeUnit(1s, "s").relative(true);
 #else
-  benchmark.title(fmt::format("{0}x{0} GEMV 1C", n)).timeUnit(1s, "s").relative(true);
+  benchmark.title(std::format("{0}x{0} GEMV 1C", n)).timeUnit(1s, "s").relative(true);
 #endif
 
   std::ostream* output = &std::cout;
@@ -341,7 +343,7 @@ auto main(int argc, char* argv[]) -> int {
     case 'n':
       cfg.n_ = std::stoul(optarg);
       if (cfg.n_ == 0) {
-        fmt::println(stderr, "error: matrix size must be a positive integer (got {})", optarg);
+        std::println(stderr, "error: matrix size must be a positive integer (got {})", optarg);
         return 1;
       }
       break;
@@ -350,7 +352,7 @@ auto main(int argc, char* argv[]) -> int {
       if (cfg.implementation_ != "dt" && cfg.implementation_ != "tv" && cfg.implementation_ != "reduce"
           && cfg.implementation_ != "iai-auto" && cfg.implementation_ != "iai-complete"
           && cfg.implementation_ != "iai-blocked" && cfg.implementation_ != "blas") {
-        fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
+        std::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
         return 1;
       }
       break;
@@ -358,16 +360,16 @@ auto main(int argc, char* argv[]) -> int {
       cfg.output_ = optarg;
       break;
     case 'h':
-      fmt::print("{}", HELP_MSG);
+      std::print("{}", HELP_MSG);
       return 0;
     default:
-      fmt::print("{}", HELP_MSG);
+      std::print("{}", HELP_MSG);
       return 1;
     }
   }
 
   if (cfg.n_ % TILE_I != 0 || cfg.n_ % TILE_K != 0) {
-    fmt::println(
+    std::println(
       stderr,
       "error: matrix size must be divisible by the tile extents {}x{} (got {})",
       TILE_I,

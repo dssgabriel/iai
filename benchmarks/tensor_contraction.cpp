@@ -9,6 +9,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -16,12 +18,12 @@
 #endif
 #include <fstream>
 #include <iostream>
+#include <print>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
-#include <fmt/core.h>
 #include <iai/detail/native_tiled_reduce_policy.hpp>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_rtr.hpp>
@@ -332,11 +334,11 @@ auto run_l1_bench(const Config& cfg) -> int {
   ankerl::nanobench::Bench bs;
   bs.output(nullptr);
 #if defined(IAI_BENCH_ENABLE_OMP)
-  bs.title(fmt::format("{0}x{0}x{0} tensor contraction {1}C", cfg.n_, omp_get_max_threads()))
+  bs.title(std::format("{0}x{0}x{0} tensor contraction {1}C", cfg.n_, omp_get_max_threads()))
     .timeUnit(1s, "s")
     .relative(true);
 #else
-  bs.title(fmt::format("{0}x{0}x{0} tensor contraction 1C", cfg.n_)).timeUnit(1s, "s").relative(true);
+  bs.title(std::format("{0}x{0}x{0} tensor contraction 1C", cfg.n_)).timeUnit(1s, "s").relative(true);
 #endif
 
   bs.run("LB-R-L1", [&]() -> void { loop_blocked<L1_TB, L1_TM, L1_TN, L1_TK>(mrA, mrB, mrC); });
@@ -541,11 +543,11 @@ auto run_bench(const Config& cfg) -> int {
   ankerl::nanobench::Bench bs;
   bs.output(nullptr);
 #if defined(IAI_BENCH_ENABLE_OMP)
-  bs.title(fmt::format("{0}x{0}x{0} tensor contraction {1}C", cfg.n_, omp_get_max_threads()))
+  bs.title(std::format("{0}x{0}x{0} tensor contraction {1}C", cfg.n_, omp_get_max_threads()))
     .timeUnit(1s, "s")
     .relative(true);
 #else
-  bs.title(fmt::format("{0}x{0}x{0} tensor contraction 1C", cfg.n_)).timeUnit(1s, "s").relative(true);
+  bs.title(std::format("{0}x{0}x{0} tensor contraction 1C", cfg.n_)).timeUnit(1s, "s").relative(true);
 #endif
   std::ostream* out_stream = &std::cout;
   std::ofstream file_stream;
@@ -601,7 +603,7 @@ auto main(int argc, char* argv[]) -> int {
     case 'n':
       cfg.n_ = std::stoul(optarg);
       if (0 == cfg.n_) {
-        fmt::println(stderr, "error: tensor extent must be a positive integer (got {})", optarg);
+        std::println(stderr, "error: tensor extent must be a positive integer (got {})", optarg);
         return 1;
       }
       break;
@@ -612,16 +614,16 @@ auto main(int argc, char* argv[]) -> int {
       cfg.output_ = optarg;
       break;
     case 'h':
-      fmt::print("{}", HELP_MSG);
+      std::print("{}", HELP_MSG);
       return 0;
     default:
-      fmt::print("{}", HELP_MSG);
+      std::print("{}", HELP_MSG);
       return 1;
     }
   }
 
   if (0 != cfg.n_ % L1_TB || 0 != cfg.n_ % L1_TM || 0 != cfg.n_ % L1_TN || 0 != cfg.n_ % L1_TK) {
-    fmt::println(
+    std::println(
       stderr,
       "error: tensor extent must be divisible by the L1 tile extents {}x{}x{}x{} (got {})",
       L1_TB,
@@ -635,15 +637,15 @@ auto main(int argc, char* argv[]) -> int {
 
   if (cfg.l1_only_ || cfg.n_ == 32) {
     if (cfg.n_ == 32) {
-      fmt::println(stderr, "Tensor extent 32: running the compatible L1 variants only");
+      std::println(stderr, "Tensor extent 32: running the compatible L1 variants only");
     } else {
-      fmt::println(stderr, "Tensor extent {}: --l1-only selected", cfg.n_);
+      std::println(stderr, "Tensor extent {}: --l1-only selected", cfg.n_);
     }
     return run_l1_bench(cfg);
   }
 
   if (0 != cfg.n_ % L2_TB || 0 != cfg.n_ % L2_TM || 0 != cfg.n_ % L2_TN || 0 != cfg.n_ % L2_TK) {
-    fmt::println(
+    std::println(
       stderr,
       "error: tensor extent must be divisible by the L2 tile extents {}x{}x{}x{} (got {})",
       L2_TB,
@@ -656,7 +658,7 @@ auto main(int argc, char* argv[]) -> int {
   }
 
   if (0 != cfg.n_ % RECT_TB || 0 != cfg.n_ % RECT_TM || 0 != cfg.n_ % RECT_TN || 0 != cfg.n_ % RECT_TK) {
-    fmt::println(
+    std::println(
       stderr,
       "error: tensor extent must be divisible by the rectangular tile extents {}x{}x{}x{} (got {})",
       RECT_TB,
@@ -669,7 +671,7 @@ auto main(int argc, char* argv[]) -> int {
   }
 
   if (0 != cfg.n_ % BATCH_TB || 0 != cfg.n_ % BATCH_TM || 0 != cfg.n_ % BATCH_TN || 0 != cfg.n_ % BATCH_TK) {
-    fmt::println(
+    std::println(
       stderr,
       "error: tensor extent must be divisible by the batch-one tile extents {}x{}x{}x{} (got {})",
       BATCH_TB,

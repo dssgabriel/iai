@@ -1,0 +1,59 @@
+[project]
+docs_dir = "build/docs-source"
+site_dir = "build/site"
+site_name = "Iai"
+site_description = "Physical tiled mdspan layouts and layout-aware execution for C++26"
+site_url = "https://dssgabriel.github.io/iai/"
+repo_url = "https://github.com/dssgabriel/iai"
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js",
+]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    { "Quick start" = "quick-start.md" },
+    { "Requirements" = "requirements.md" },
+    { "Build and project integration" = "build.md" },
+  ] },
+  { "Programming Model" = [
+    { "Motivation" = "model/motivation.md" },
+    { "Computational model" = "design/iai/computational_model.md" },
+    { "Architecture" = "design/iai/architecture.md" },
+    { "Tiled layouts and std::mdspan" = "model/tiled-layouts.md" },
+    { "Iai" = "model/iai.md" },
+  ] },
+  { "API Reference" = [
+    { "layout_tiled::" = "layout-tiled.md" },
+    { "iai::" = [
+      { "Projected reductions and bindings" = "md-reduce.md" },
+      { "Stencils" = "stencil.md" },
+      { "Neighborhoods" = "stencil-patterns.md" },
+      { "Storage tuning" = "tuning.md" },
+    ] },
+  ] },
+  { "RFCs" = [
+    { "Overview" = "rfcs/README.md" },
+    "design/iai/execution.md",
+    "design/iai/accelerator-offload.md",
+    "design/iai/md-map/exploration.md",
+    "design/iai/stencil/api-proposal.md",
+    "design/iai/tuning/engine.md",
+  ] },
+  { "Tutorials and examples" = "tutorials.md" },
+  { "Contributing" = "contributing.md" },
+  { "Citing" = "citing.md" },
+  { "License" = "license.md" },
+]
+
+[project.markdown_extensions]
+pymdownx.arithmatex.generic = true
+pymdownx.snippets = { base_path = ["tests/layout_tiled"], check_paths = true }
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+
+[project.theme]
+logo = "assets/iai-logo-dark.svg"
+features = ["navigation.sections", "content.code.copy"]

@@ -1,6 +1,6 @@
 # Tiled mdspan layouts
 
-The `layout_tiled` mappings describe physical tiled storage for C++23
+The `layout_tiled` mappings describe physical tiled storage for
 `std::mdspan`. Link the CMake target `layout_tiled::layout_tiled` and include
 the header for the selected layout.
 
@@ -16,19 +16,7 @@ dimension fastest. Each template argument supplies one physical tile extent.
 Rank is arbitrary and positive, and tile extents are compile-time constants.
 
 ```cpp
-#include <cstddef>
-#include <experimental/mdspan>
-#include <vector>
-#include <layout_tiled/layout_rtr.hpp>
-
-using extents = std::dextents<std::size_t, 2>;
-using layout = layout_tiled::layout_rtr<8, 16>;
-
-layout::mapping<extents> mapping(extents(64, 96));
-std::vector<double> storage(mapping.required_span_size());
-std::mdspan<double, extents, layout> values(storage.data(), mapping);
-
-values[10, 20] = 1.0;
+--8<-- "doc_examples.test.cpp:quick_start"
 ```
 
 Logical extents must be non-negative and divisible by the corresponding tile
@@ -63,3 +51,17 @@ their operands. Performance also depends on the operation, tile geometry and
 executor. See [computational model](../design/iai/computational_model.md) and the
 [design documentation](../design/README.md) for investigations and
 storage-selection work.
+
+## Slicing
+
+Use `std::submdspan` when the selected mdspan provider supports it. The
+mapping's `submdspan_mapping` customization computes the offset into the
+original storage and selects the result layout:
+
+- A full slice in every dimension preserves the source mapping.
+- A scalar or statically empty slice uses `std::layout_right`.
+- A slice whose mapping is statically guaranteed affine uses `std::layout_stride`.
+- Other slices use `layout_tiled::layout_tiled_strided`, which retains the tile
+  geometry and the slice offsets and strides across tile boundaries.
+
+The subview refers to the same allocation as the original view.

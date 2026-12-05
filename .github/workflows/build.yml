@@ -23,7 +23,6 @@ jobs:
       build: ${{ steps.filter.outputs.build }}
       core: ${{ steps.filter.outputs.core }}
       tests: ${{ steps.filter.outputs.tests }}
-      examples: ${{ steps.filter.outputs.examples }}
       benchmarks: ${{ steps.filter.outputs.benchmarks }}
     steps:
     - uses: dorny/paths-filter@v4.0.3
@@ -39,8 +38,6 @@ jobs:
             - 'include/iai/**'
           tests:
             - 'tests/layout_tiled/**'
-          examples:
-            - 'examples/**'
           benchmarks:
             - 'benchmarks/**'
 
@@ -72,33 +69,6 @@ jobs:
         run: cmake --build build/${{ matrix.compiler.build_dir }} --config ${{ matrix.build_type }} --verbose
       - name: Run tests
         run: ctest --test-dir build/${{ matrix.compiler.build_dir }} --build-config ${{ matrix.build_type }} --verbose
-
-  build-examples:
-    needs: changes
-    if: ${{ needs.changes.outputs.build == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.examples == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [ {cpp: clang++, build_dir: llvm }, {cpp: g++, build_dir: gcc} ]
-        build_type: [Debug, Release]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - name: Get CMake & Ninja
-        uses: lukka/get-cmake@v4.5.1
-        with:
-          cmakeVersion: "~3.31.0"
-          ninjaVersion: "^1.12.1"
-
-      - name: Configure
-        run: >
-          cmake
-          -B build/${{ matrix.compiler.build_dir }}
-          -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cpp }}
-          -DIAI_BUILD_EXAMPLES=ON
-      - name: Build
-        run: cmake --build build/${{ matrix.compiler.build_dir }} --config ${{ matrix.build_type }} --verbose
 
   build-benchmarks:
     needs: changes

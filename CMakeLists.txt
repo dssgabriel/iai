@@ -4,7 +4,6 @@ project(layout-tiled VERSION 0.4.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for 
 
 # --- PROJECT OPTIONS --- #
 option(IAI_BUILD_TESTS "Enable building tests. Default: OFF. Values: { ON, OFF }." OFF)
-option(IAI_BUILD_EXAMPLES "Enable building examples. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_BUILD_BENCHMARKS "Enable building benchmarks. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_ENABLE_KOKKOS_MDSPAN "Build with Kokkos reference mdspan implementation. Default: ON. Values: { ON, OFF }." ON)
 option(IAI_ENABLE_DEVICE_OFFLOAD "Enable device offload. Default: OFF. Values: { ON, OFF }." OFF)
@@ -135,12 +134,6 @@ if(IAI_BUILD_TESTS)
   add_subdirectory(tests/layout_tiled)
 endif()
 
-if(IAI_BUILD_EXAMPLES)
-  FetchContent_Declare(fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 11.1.4)
-  FetchContent_MakeAvailable(fmt)
-  add_subdirectory(examples)
-endif()
-
 if(IAI_BUILD_BENCHMARKS)
   # Fork adding support for tracking L1I/L1D/LLC events
   FetchContent_Declare(
@@ -149,10 +142,6 @@ if(IAI_BUILD_BENCHMARKS)
     GIT_TAG origin/feature/cache-perf-events
     GIT_SHALLOW TRUE
   )
-  FetchContent_Declare(fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 11.1.4)
-  FetchContent_MakeAvailable(
-    nanobench
-    fmt
-  )
+  FetchContent_MakeAvailable(nanobench)
   add_subdirectory(benchmarks)
 endif()

@@ -163,6 +163,14 @@ time-blocked output cores with expanded dependency halos in per-worker scratch:
 4. Process the remaining logical steps with a shortened batch and return the
    actual current state.
 
+```mermaid
+flowchart TD
+    Read["Read the core and its dependency halo"]
+    Read --> Advance["Advance local time levels over shrinking regions"]
+    Advance --> Store["Publish the owned core"]
+    Store --> Swap["Synchronize workers and swap buffers"]
+```
+
 The cost model must include scratch copies, enlarged halos, redundant arithmetic,
 stores and barriers. A depth of four can be unattractive for a wide neighborhood;
 deeper blocking is not presumed faster. A future wavefront/trapezoidal backend

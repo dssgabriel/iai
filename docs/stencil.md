@@ -1,19 +1,14 @@
 # `iai::stencil`
 
 Include `<iai/stencil.hpp>` and link `iai::iai`. A neighborhood describes affine
-offsets in mdspan dimension order, independently of storage:
+offsets in mdspan dimension order, independently of storage. Here `I` and
+`J` are the two logical axes.
 
 ```cpp
-enum Axes { I, J };
-constexpr auto cross = iai::cross<2, 1>;
-
-iai::stencil<I, J>(output, input, cross, [](auto& update, auto points) {
-  auto [north, west, center, east, south] = points;
-  update = center + (north + west + east + south) / 4;
-});
+--8<-- "doc_examples.test.cpp:stencil"
 ```
 
-The callback's first parameter **must retain the reference** (`auto& update`).
+The callback's first parameter **must retain the reference** (`auto& value`).
 It refers to a value-initialized output value, which is stored once after the
 callback returns. The second parameter is an `std::array` of input values in
 declaration order. Changing these values does not change input storage. A
@@ -32,8 +27,8 @@ Operands can also use the same lazy bindings as `md_reduce`:
 ```cpp
 auto in_v  = iai::in<I, J>(input);
 auto out_v = iai::out<I, J>(output, 0.0);
-iai::stencil<I, J>(out_v, in_v, cross, updater);
-// Axes may also be inferred: iai::stencil(out_v, in_v, cross, updater).
+iai::stencil<I, J>(out_v, in_v, iai::cross<2, 1>, updater);
+// Axes may also be inferred: iai::stencil(out_v, in_v, iai::cross<2, 1>, updater).
 ```
 
 For a projected output, its identity initializes each admitted result before the
