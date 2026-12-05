@@ -2,9 +2,13 @@
 docs_dir = "build/docs-source"
 site_dir = "build/site"
 site_name = "Iai"
-site_description = "Physical tiled mdspan layouts and layout-aware execution for C++26"
+site_description = "Data locality and compute in one sweep: N-dimensional tiled storage and layout-aware execution for std::mdspan"
 site_url = "https://dssgabriel.github.io/iai/"
 repo_url = "https://github.com/dssgabriel/iai"
+extra_css = [
+  "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@115,400..800&family=Geist:wght@400..700&family=Geist+Mono:wght@400..700&display=swap",
+  "stylesheets/iai.css",
+]
 extra_javascript = [
   "javascripts/mathjax.js",
   "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js",
@@ -48,6 +52,8 @@ nav = [
 ]
 
 [project.markdown_extensions]
+attr_list = {}
+md_in_html = {}
 pymdownx.arithmatex.generic = true
 pymdownx.snippets = { base_path = ["tests/layout_tiled"], check_paths = true }
 pymdownx.superfences.custom_fences = [
@@ -55,5 +61,28 @@ pymdownx.superfences.custom_fences = [
 ]
 
 [project.theme]
-logo = "assets/iai-logo-dark.svg"
-features = ["navigation.sections", "content.code.copy"]
+logo = "assets/iai-logo-light.svg"
+favicon = "assets/iai-logo-light.svg"
+font = false
+features = [
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.sections",
+  "content.code.copy",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
