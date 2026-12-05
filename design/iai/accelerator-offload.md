@@ -114,14 +114,14 @@ its order.
 
 The dispatch hierarchy should remain structural:
 
-```text
-md_reduce expression
-  -> axis, extent, alias, and mapping validation
-  -> backend policy
-  -> semantic operation classification
-  -> schedule and residual-layout selection
-  -> generic scalar/CUDA-core fragment executor
-     or compatible accelerated operation executor
+```mermaid
+flowchart TD
+    Expression["md_reduce expression"] --> Validate["Validate axes, extents, aliasing, and mappings"]
+    Validate --> Backend["Select backend policy"]
+    Backend --> Classify["Classify semantic operation"]
+    Classify --> Schedule["Select schedule and residual layouts"]
+    Schedule --> Generic["Generic scalar or CUDA-core executor"]
+    Schedule --> Accelerated["Compatible accelerated executor"]
 ```
 
 The backend MUST NOT contain branches such as `if GEMM` or `if tensor

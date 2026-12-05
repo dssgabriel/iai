@@ -106,16 +106,10 @@ giving a shape.
   assigned to a loop nest, worker, logical cache block, physical tile, or
   output fragment. It never implies copied or newly owned storage.
 
-```text
-multidimensional index space
-        |
-        | inspect mdspan mapping types
-        v
-execution partitions and output fragments
-        |
-        | affine or native-tile address lowering
-        v
-linear storage space
+```mermaid
+flowchart TD
+    Index["Multidimensional index space"] -->|"Inspect mdspan mappings"| Partition["Execution partitions and output fragments"]
+    Partition -->|"Affine or native-tile address lowering"| Storage["Linear storage space"]
 ```
 
 Documentation and comments SHOULD use *iteration space*, *output index space*,

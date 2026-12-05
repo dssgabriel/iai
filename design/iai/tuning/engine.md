@@ -107,6 +107,14 @@ tests/iai/tuning/                       standalone model and contract tests
 benchmarks/iai_tuning/                  calibration and overhead probes
 ```
 
+```mermaid
+flowchart LR
+    Bindings["Bindings and mapping traits"] --> Adapter["Algorithm adapter"]
+    Adapter --> Descriptor["Workload descriptor"]
+    Descriptor --> Select["Compile-time candidate selection"]
+    Select --> Result["Recommended extents and policy values"]
+```
+
 The core MUST depend only on standard C++ facilities and small independent value
 types. It MUST NOT include native executors, OpenMP runtime headers, platform
 discovery libraries, benchmark frameworks, or profile parsers. Mapping traits

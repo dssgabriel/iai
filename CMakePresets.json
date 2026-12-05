@@ -78,11 +78,10 @@
     },
     {
       "name": "all",
-      "displayName": "All suites (tests, examples, benchmarks)",
-      "description": "Configure tests, examples, and benchmarks together (useful for clang-tidy compilation databases)",
+      "displayName": "All suites (tests and benchmarks)",
+      "description": "Configure tests and benchmarks together (useful for clang-tidy compilation databases)",
       "inherits": "kokkos",
       "cacheVariables": {
-        "IAI_BUILD_EXAMPLES": "ON",
         "IAI_BUILD_BENCHMARKS": "ON"
       }
     }

@@ -21,6 +21,7 @@ live in [`benchmarks/reports/`](../benchmarks/reports/README.md).
 - [Architecture and canonical vocabulary](iai/architecture.md): realization of
   the computational model in C++, unified component terminology, lowering,
   contracts, and invariants.
+- [Composable execution](iai/execution.md): proposed sender/receiver integration.
 - [Accelerator offload](iai/accelerator-offload.md): future GPU/device backend
   architecture and execution boundaries.
 

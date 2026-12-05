@@ -4,7 +4,6 @@ project(layout-tiled VERSION 0.4.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for 
 
 # --- PROJECT OPTIONS --- #
 option(IAI_BUILD_TESTS "Enable building tests. Default: OFF. Values: { ON, OFF }." OFF)
-option(IAI_BUILD_EXAMPLES "Enable building examples. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_BUILD_BENCHMARKS "Enable building benchmarks. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_ENABLE_KOKKOS_MDSPAN "Build with Kokkos reference mdspan implementation. Default: ON. Values: { ON, OFF }." ON)
 option(IAI_ENABLE_DEVICE_OFFLOAD "Enable device offload. Default: OFF. Values: { ON, OFF }." OFF)
@@ -133,10 +132,6 @@ if(IAI_BUILD_TESTS)
   set(INSTALL_GTEST OFF)
   FetchContent_MakeAvailable(googletest)
   add_subdirectory(tests/layout_tiled)
-endif()
-
-if(IAI_BUILD_EXAMPLES)
-  add_subdirectory(examples)
 endif()
 
 if(IAI_BUILD_BENCHMARKS)

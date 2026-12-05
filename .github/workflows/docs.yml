@@ -1,0 +1,56 @@
+name: Documentation
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &docs_paths
+      - 'docs/**'
+      - 'design/**'
+      - 'tests/layout_tiled/doc_examples.test.cpp'
+      - 'scripts/stage-docs.py'
+      - 'zensical.toml'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths: *docs_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v7.6.0
+        with:
+          enable-cache: false
+      - name: Build site
+        run: |
+          uv venv --python 3.13
+          uv pip sync docs/requirements.txt
+          uv run --no-project python scripts/stage-docs.py
+          uv run --no-project zensical build --clean --strict
+          test -f build/site/index.html
+      - uses: actions/upload-pages-artifact@v5.0.0
+        if: github.event_name == 'push'
+        with:
+          path: build/site
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5.0.1
+        id: deployment
