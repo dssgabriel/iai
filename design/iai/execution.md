@@ -1,6 +1,7 @@
-# Composable execution with `std::execution`
+# RFC 29: Composable execution with `std::execution`
 
-Status: proposal.
+- **Tracking issue:** [#29](https://github.com/dssgabriel/iai/issues/29)
+- **Status:** Proposal
 
 Because operand bindings and operation descriptors are already lazy, Iai's
 model extends naturally to C++26 sender/receiver execution (`std::execution`,

@@ -1,8 +1,9 @@
-# RFC: Iai tuning engine and storage recommendations
+# RFC 54: Iai tuning engine and storage recommendations
 
+- **Tracking issue:** [#54](https://github.com/dssgabriel/iai/issues/54) (related: [#24](https://github.com/dssgabriel/iai/issues/24))
 - **Status:** The initial exact-shape reduction storage query is implemented.
   The remaining interfaces and calibration workflow are proposed.
-  [Implemented storage query](../../../docs/tuning.md)
+  [Implemented storage query](../../../docs/src/api/tuning.md)
 - **Scope:** Compile-time host tuning, offline calibration, and optional runtime selection.
 - **Primary consumers:** Existing native-tiled reductions; subsequently other Iai executors.
 - **Related design:** [Iai architecture](../architecture.md), [current policies](../md-reduce/cache-budgets.md).
@@ -237,7 +238,7 @@ list of native storage candidates. It returns per-operand layout types as well
 as the selected schedule. `use<config>()` is an empty compile-time selection
 tag for `md_reduce`. The native adapter validates the supplied bindings and
 passes the selected block directly to the executor. It checks any dynamic
-extents once at the operation boundary. [Compile-time example](../../../docs/tuning.md)
+extents once at the operation boundary. [Compile-time example](../../../docs/src/api/tuning.md)
 
 The ordinary `md_reduce` path builds a descriptor from bindings, queries the same
 engine, and passes selected values to existing executors. Known physical extents,

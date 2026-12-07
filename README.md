@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/iai-logo-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/iai-logo-light.svg">
-    <img alt="Iai logo" src="docs/assets/iai-logo-light.svg" width="220">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/iai-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/src/assets/iai-logo-light.svg">
+    <img alt="Iai logo" src="docs/src/assets/iai-logo-light.svg" width="220">
   </picture>
 </p>
 
@@ -12,7 +12,7 @@ Iai is a header-only C++26 library for physical tiled `std::mdspan` layouts
 (`layout_tiled`) and layout-aware reductions and stencils (`iai`).
 
 [Documentation website](https://dssgabriel.github.io/iai/) ·
-[Documentation sources](docs/README.md)
+[Documentation sources](docs/src/README.md)
 
 ## Citation
 

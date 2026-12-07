@@ -1,0 +1,113 @@
+[project]
+site_name = "Iai"
+docs_dir = "build/docs-source"
+site_dir = "build/site"
+site_description = "Execution follows form: N-dimensional tiled storage and layout-aware execution for std::mdspan"
+site_url = "https://dssgabriel.github.io/iai/"
+repo_url = "https://github.com/dssgabriel/iai"
+repo_name = "dssgabriel/iai"
+copyright = "Copyright &copy; 2024-2026 CEA"
+extra_css = [
+  "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@115,400..800&family=Geist:wght@400..700&family=Geist+Mono:wght@400..700&display=swap",
+  "stylesheets/iai.css",
+]
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js",
+]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    { "Quick start" = "getting-started/quick-start.md" },
+    { "Build and integration" = "getting-started/build.md" },
+  ] },
+  { "Programming model" = [
+    { "Motivation and co-design" = "model/motivation.md" },
+    { "Physical tiled storage" = "model/tiled-layouts.md" },
+    { "Declarative execution" = "model/iai.md" },
+    { "Performance and storage tuning" = "model/performance.md" },
+  ] },
+  { "API reference" = [
+    { "Overview" = "api/index.md" },
+    { "layout_tiled" = [
+      { "Tiled layouts" = "api/layout-tiled.md" },
+      { "Submdspan slicing" = "api/submdspan.md" },
+    ] },
+    { "iai" = [
+      { "Axes and operand projections" = "api/axes-bindings.md" },
+      { "Pointwise mapping and copy" = "api/md-map.md" },
+      { "Reductions" = "api/md-reduce.md" },
+      { "Stencils and neighborhoods" = "api/stencil.md" },
+      { "Storage tuning (experimental)" = "api/tuning.md" },
+    ] },
+  ] },
+  { "Tutorials" = [
+    { "Overview" = "tutorials/index.md" },
+    { "Tiled layouts and slicing" = "tutorials/tiled-layouts.md" },
+    { "Packing and pointwise mapping" = "tutorials/mapping-and-copy.md" },
+    { "Reductions and storage tuning" = "tutorials/reductions-and-tuning.md" },
+    { "Stencils and OpenMP" = "tutorials/stencils-and-openmp.md" },
+  ] },
+  { "Design and RFCs" = [
+    { "Overview" = "rfcs/README.md" },
+    { "Architecture specification" = "design/iai/architecture.md" },
+    { "Active RFCs" = [
+      { "RFC 28 — Accelerator offload" = "design/iai/accelerator-offload.md" },
+      { "RFC 29 — Composable execution" = "design/iai/execution.md" },
+      { "RFC 53 — Stencil ergonomics and multi-step" = "design/iai/stencil/api-proposal.md" },
+      { "RFC 54 — Tuning engine" = "design/iai/tuning/engine.md" },
+    ] },
+    { "Archived design notes" = [
+      { "RFC 30 — Pointwise mapping (md_map)" = "design/iai/md-map/exploration.md" },
+    ] },
+  ] },
+  { "Project" = [
+    { "Contributing" = "project/contributing.md" },
+    { "Citing" = "project/citing.md" },
+    { "License" = "project/license.md" },
+  ] },
+]
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+pymdownx.arithmatex.generic = true
+pymdownx.snippets = { base_path = ["tests/layout_tiled"], check_paths = true }
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
+
+[project.theme]
+logo = "assets/iai-logo-light.svg"
+favicon = "assets/iai-logo-light.svg"
+font = false
+features = [
+  "navigation.tabs",
+  "navigation.tabs.sticky",
+  "navigation.sections",
+  "navigation.footer",
+  "content.code.copy",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/dssgabriel/iai"
+name = "GitHub"

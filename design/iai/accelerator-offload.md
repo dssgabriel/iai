@@ -1,6 +1,9 @@
-# GPU execution and possible semantic operations
+# RFC 28: Accelerator offload and GPU execution
 
-## Status and scope
+- **Tracking issue:** [#28](https://github.com/dssgabriel/iai/issues/28)
+- **Status:** Proposal
+
+## Scope
 
 This document records a possible NVIDIA GPU backend for Iai. It is a future
 design direction, not part of the current Phase 2 implementation. Phase 2

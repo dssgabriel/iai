@@ -1,10 +1,10 @@
-# `md_map`: candidate applications and performance goals
+# RFC 30: `md_map` and `md_copy` design exploration
 
-Status: implemented in `<iai/md_map.hpp>` and `<iai/md_copy.hpp>` (see
-[`docs/md-map.md`](../../../docs/md-map.md),
-[`docs/md-copy.md`](../../../docs/md-copy.md), and the
-[architecture](../architecture.md)). Retained below as the original design
-exploration and motivation note.
+- **Tracking issue:** [#30](https://github.com/dssgabriel/iai/issues/30)
+- **Status:** Implemented in `<iai/md_map.hpp>` and `<iai/md_copy.hpp>` (see
+  [Pointwise mapping and copy](../../../docs/src/api/md-map.md) and the
+  [architecture](../architecture.md)). Retained below as the original design
+  exploration and motivation note.
 
 ## Purpose
 

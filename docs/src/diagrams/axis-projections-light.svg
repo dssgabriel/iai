@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 290" width="820" height="290" role="img" aria-label="GEMM axis projections mapping (I, J, K) onto tiled operands A, B, and C">
+  <defs>
+    <marker id="arrow-light" viewBox="0 0 10 10" refX="8" refY="5"
+            markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#1e293b"/>
+    </marker>
+    <marker id="arrow-accent-light" viewBox="0 0 10 10" refX="8" refY="5"
+            markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#ff4f00"/>
+    </marker>
+  </defs>
+  <text x="213.0" y="22.0" fill="#1e293b" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">Logical index space (I, J, K)</text>
+  <polygon points="128.0,86.0 240.0,86.0 298.0,46.0 186.0,46.0" fill="#d1ece5" stroke="#007958" stroke-width="1.5"/>
+  <polygon points="240.0,86.0 240.0,194.0 298.0,154.0 298.0,46.0" fill="#d6e6f4" stroke="#005a8c" stroke-width="1.5"/>
+  <polygon points="128.0,86.0 240.0,86.0 240.0,194.0 128.0,194.0" fill="#ffe6da" stroke="#ff4f00" stroke-width="1.8"/>
+  <line x1="128.0" y1="122.0" x2="240.0" y2="122.0" stroke="#ff4f00" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="165.3" y1="86.0" x2="165.3" y2="194.0" stroke="#ff4f00" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="147.3" y1="72.7" x2="259.3" y2="72.7" stroke="#007958" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="259.3" y1="72.7" x2="259.3" y2="180.7" stroke="#005a8c" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="128.0" y1="158.0" x2="240.0" y2="158.0" stroke="#ff4f00" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="202.7" y1="86.0" x2="202.7" y2="194.0" stroke="#ff4f00" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="166.7" y1="59.3" x2="278.7" y2="59.3" stroke="#007958" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="278.7" y1="59.3" x2="278.7" y2="167.3" stroke="#005a8c" stroke-width="0.8" stroke-dasharray="3,2"/>
+  <line x1="114.0" y1="86.0" x2="114.0" y2="207.0" stroke="#005a8c" stroke-width="2.2" marker-end="url(#arrow-light)"/>
+  <text x="100.0" y="146.5" fill="#005a8c" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="central">I</text>
+  <line x1="128.0" y1="208.0" x2="253.4" y2="208.0" stroke="#007958" stroke-width="2.2" marker-end="url(#arrow-light)"/>
+  <text x="190.7" y="222.0" fill="#007958" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" text-anchor="middle" dominant-baseline="central">J</text>
+  <line x1="120.0" y1="78.0" x2="186.7" y2="32.0" stroke="#ff4f00" stroke-width="2.2" marker-end="url(#arrow-accent-light)"/>
+  <text x="139.3" y="49.0" fill="#ff4f00" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="end" dominant-baseline="central">K (reduce)</text>
+  <text x="184.0" y="140.0" fill="#b03700" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="700" text-anchor="middle" dominant-baseline="central">C[i, j]</text>
+  <text x="213.0" y="66.0" fill="#007958" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">B[k, j]</text>
+  <text x="269.0" y="120.0" fill="#005a8c" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">A[i, k]</text>
+  <text x="213.0" y="255.0" fill="#475569" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="400" text-anchor="middle" dominant-baseline="central">md_reduce&lt;K&gt;(out&lt;I,J&gt;(C, 0), in&lt;I,K&gt;(A), in&lt;K,J&gt;(B), fn)</text>
+  <line x1="334" y1="142" x2="394" y2="142" stroke="#1e293b" stroke-width="2" marker-end="url(#arrow-light)"/>
+  <text x="364.0" y="126.0" fill="#475569" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="400" text-anchor="middle" dominant-baseline="central">project</text>
+  <text x="605.0" y="22.0" fill="#1e293b" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="central">Projected tiled operands (caller-owned mdspan)</text>
+  <rect x="429.0" y="68.0" width="84.0" height="84.0" fill="#ffe6da"/>
+  <line x1="429.0" y1="68.0" x2="429.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="450.0" y1="68.0" x2="450.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="471.0" y1="68.0" x2="471.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="492.0" y1="68.0" x2="492.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="513.0" y1="68.0" x2="513.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="429.0" y1="68.0" x2="513.0" y2="68.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="429.0" y1="89.0" x2="513.0" y2="89.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="429.0" y1="110.0" x2="513.0" y2="110.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="429.0" y1="131.0" x2="513.0" y2="131.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="429.0" y1="152.0" x2="513.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="429.0" y1="68.0" x2="429.0" y2="152.0" stroke="#ff4f00" stroke-width="1.5"/>
+  <line x1="471.0" y1="68.0" x2="471.0" y2="152.0" stroke="#ff4f00" stroke-width="1.5"/>
+  <line x1="513.0" y1="68.0" x2="513.0" y2="152.0" stroke="#ff4f00" stroke-width="1.5"/>
+  <line x1="429.0" y1="68.0" x2="513.0" y2="68.0" stroke="#ff4f00" stroke-width="1.5"/>
+  <line x1="429.0" y1="110.0" x2="513.0" y2="110.0" stroke="#ff4f00" stroke-width="1.5"/>
+  <line x1="429.0" y1="152.0" x2="513.0" y2="152.0" stroke="#ff4f00" stroke-width="1.5"/>
+  <rect x="429.0" y="68.0" width="84.0" height="84.0" fill="none" stroke="#ff4f00" stroke-width="1.8"/>
+  <text x="419.0" y="110.0" fill="#005a8c" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">I</text>
+  <text x="471.0" y="57.0" fill="#007958" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">J</text>
+  <text x="471.0" y="174.0" fill="#1e293b" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" text-anchor="middle" dominant-baseline="central">iai::out&lt;I, J&gt;(C, 0)</text>
+  <text x="471.0" y="192.0" fill="#475569" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="400" text-anchor="middle" dominant-baseline="central">Free: I, J · Reduced: K</text>
+  <rect x="567.0" y="68.0" width="84.0" height="84.0" fill="#d6e6f4"/>
+  <line x1="567.0" y1="68.0" x2="567.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="588.0" y1="68.0" x2="588.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="609.0" y1="68.0" x2="609.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="630.0" y1="68.0" x2="630.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="651.0" y1="68.0" x2="651.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="567.0" y1="68.0" x2="651.0" y2="68.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="567.0" y1="89.0" x2="651.0" y2="89.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="567.0" y1="110.0" x2="651.0" y2="110.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="567.0" y1="131.0" x2="651.0" y2="131.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="567.0" y1="152.0" x2="651.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="567.0" y1="68.0" x2="567.0" y2="152.0" stroke="#005a8c" stroke-width="1.5"/>
+  <line x1="609.0" y1="68.0" x2="609.0" y2="152.0" stroke="#005a8c" stroke-width="1.5"/>
+  <line x1="651.0" y1="68.0" x2="651.0" y2="152.0" stroke="#005a8c" stroke-width="1.5"/>
+  <line x1="567.0" y1="68.0" x2="651.0" y2="68.0" stroke="#005a8c" stroke-width="1.5"/>
+  <line x1="567.0" y1="110.0" x2="651.0" y2="110.0" stroke="#005a8c" stroke-width="1.5"/>
+  <line x1="567.0" y1="152.0" x2="651.0" y2="152.0" stroke="#005a8c" stroke-width="1.5"/>
+  <rect x="567.0" y="68.0" width="84.0" height="84.0" fill="none" stroke="#005a8c" stroke-width="1.8"/>
+  <text x="557.0" y="110.0" fill="#005a8c" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">I</text>
+  <text x="609.0" y="57.0" fill="#ff4f00" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">K</text>
+  <text x="609.0" y="174.0" fill="#1e293b" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" text-anchor="middle" dominant-baseline="central">iai::in&lt;I, K&gt;(A)</text>
+  <text x="609.0" y="192.0" fill="#475569" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="400" text-anchor="middle" dominant-baseline="central">Broadcast across J</text>
+  <rect x="705.0" y="68.0" width="84.0" height="84.0" fill="#d1ece5"/>
+  <line x1="705.0" y1="68.0" x2="705.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="726.0" y1="68.0" x2="726.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="747.0" y1="68.0" x2="747.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="768.0" y1="68.0" x2="768.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="789.0" y1="68.0" x2="789.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="705.0" y1="68.0" x2="789.0" y2="68.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="705.0" y1="89.0" x2="789.0" y2="89.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="705.0" y1="110.0" x2="789.0" y2="110.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="705.0" y1="131.0" x2="789.0" y2="131.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="705.0" y1="152.0" x2="789.0" y2="152.0" stroke="#cbd5e1" stroke-width="0.7"/>
+  <line x1="705.0" y1="68.0" x2="705.0" y2="152.0" stroke="#007958" stroke-width="1.5"/>
+  <line x1="747.0" y1="68.0" x2="747.0" y2="152.0" stroke="#007958" stroke-width="1.5"/>
+  <line x1="789.0" y1="68.0" x2="789.0" y2="152.0" stroke="#007958" stroke-width="1.5"/>
+  <line x1="705.0" y1="68.0" x2="789.0" y2="68.0" stroke="#007958" stroke-width="1.5"/>
+  <line x1="705.0" y1="110.0" x2="789.0" y2="110.0" stroke="#007958" stroke-width="1.5"/>
+  <line x1="705.0" y1="152.0" x2="789.0" y2="152.0" stroke="#007958" stroke-width="1.5"/>
+  <rect x="705.0" y="68.0" width="84.0" height="84.0" fill="none" stroke="#007958" stroke-width="1.8"/>
+  <text x="695.0" y="110.0" fill="#ff4f00" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">K</text>
+  <text x="747.0" y="57.0" fill="#007958" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">J</text>
+  <text x="747.0" y="174.0" fill="#1e293b" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" text-anchor="middle" dominant-baseline="central">iai::in&lt;K, J&gt;(B)</text>
+  <text x="747.0" y="192.0" fill="#475569" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10.5" font-weight="400" text-anchor="middle" dominant-baseline="central">Broadcast across I</text>
+  <rect x="412" y="216" width="394" height="50" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="1"/>
+  <text x="609.0" y="234.0" fill="#1e293b" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" text-anchor="middle" dominant-baseline="central">Omitted axes reveal reuse automatically:</text>
+  <text x="609.0" y="252.0" fill="#475569" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="400" text-anchor="middle" dominant-baseline="central">A reused across J · B reused across I · C accumulated across K</text>
+</svg>
