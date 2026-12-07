@@ -47,7 +47,7 @@ public:
 
 private:
   using uindex_type                 = std::make_unsigned_t<index_type>;
-  using calc_uindex_type            = decltype(uindex_type{1} * 1u);
+  using calc_uindex_type            = decltype(uindex_type{1} * 1U);
   static constexpr size_t rank_     = extents_type::rank();
   static constexpr bool outer_left_ = std::same_as<OuterLayout, std::layout_left>;
   static constexpr bool inner_left_ = std::same_as<InnerLayout, std::layout_left>;
