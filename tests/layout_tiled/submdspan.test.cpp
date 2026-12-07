@@ -632,4 +632,97 @@ TEST(submdspan, end_to_end_slice_kinds_empty_and_signed) {
     EXPECT_EQ(int_indexed.mapping()(IntType(5)), int_indexed.mapping()(5));
   });
 }
+
+TEST(submdspan, inspection_accessors) {
+  // Compile-time constexpr verification on a 3D layout_rtr<4, 4, 4> fixed-i plane
+  constexpr auto check_constexpr = []() consteval -> bool {
+    using map3 = layout_tiled::layout_rtr<4, 4, 4>::mapping<std::extents<size_t, 8, 12, 16>>;
+    const map3 src{};
+    const auto sub = submdspan_mapping(src, size_t{2}, std::full_extent, std::full_extent);
+    const auto& m  = sub.mapping;
+    if (!m.is_tile_aligned() || !m.is_contiguous_tiled() || m.is_strided()) {
+      return false;
+    }
+    if (m.tile_offset(0) != 0 || m.tile_offset(1) != 0 || m.slice_stride(0) != 1 || m.slice_stride(1) != 1) {
+      return false;
+    }
+    if (m.elem_step(0) != 4 || m.elem_step(1) != 1) {
+      return false;
+    }
+    if (m.tile_stride(0) != 256 || m.tile_stride(1) != 64) {
+      return false;
+    }
+    if (m.tile_grid_strides() != std::array<size_t, 2>{256, 64}) {
+      return false;
+    }
+    if (m.tile_jump(0) != 240 || m.tile_jump(1) != 60) {
+      return false;
+    }
+    return !m.is_dim_strided(0) && !m.is_dim_strided(1) && m.is_dim_tile_aligned(0) && m.is_dim_tile_aligned(1)
+           && m.is_dim_contiguous_tiled(0) && m.is_dim_contiguous_tiled(1);
+  };
+  static_assert(check_constexpr());
+
+  // Runtime checks across fixed-i, fixed-k, aligned subdomain, unaligned, single-tile strided, strided-step, empty
+  using ext3 = std::dextents<size_t, 3>;
+  using map3 = layout_tiled::layout_rtr<4, 4, 4>::mapping<ext3>;
+  const map3 src_map(ext3(16, 16, 16));
+  std::vector<int> buf(src_map.required_span_size(), 0);
+  const std::mdspan<int, ext3, layout_tiled::layout_rtr<4, 4, 4>> src(buf.data(), src_map);
+
+  // Fixed-k plane: non-unit inner elem_step (16, 4), still tile-aligned!
+  const auto fixed_k = std::submdspan(src, std::full_extent, std::full_extent, size_t{3});
+  EXPECT_TRUE(fixed_k.mapping().is_tile_aligned());
+  EXPECT_TRUE(fixed_k.mapping().is_contiguous_tiled());
+  EXPECT_FALSE(fixed_k.mapping().is_strided());
+  EXPECT_EQ(fixed_k.mapping().elem_step(0), size_t{16});
+  EXPECT_EQ(fixed_k.mapping().elem_step(1), size_t{4});
+  EXPECT_EQ(fixed_k.mapping().tile_stride(0), size_t{1024});
+  EXPECT_EQ(fixed_k.mapping().tile_stride(1), size_t{256});
+  EXPECT_EQ(fixed_k.mapping().tile_grid_strides(), (std::array<size_t, 2>{1024, 256}));
+
+  // Aligned subdomain: {4, 12} x {4, 12}
+  const auto aligned_sub = std::submdspan(fixed_k, std::pair<size_t, size_t>{4, 12}, std::pair<size_t, size_t>{4, 12});
+  EXPECT_TRUE(aligned_sub.mapping().is_tile_aligned());
+  EXPECT_TRUE(aligned_sub.mapping().is_contiguous_tiled());
+  EXPECT_EQ(aligned_sub.mapping().tile_offset(0), size_t{0});
+  EXPECT_EQ(aligned_sub.mapping().tile_offset(1), size_t{0});
+
+  // Unaligned contiguous slice: {1, 15} x {2, 13}
+  const auto unaligned = std::submdspan(fixed_k, std::pair<size_t, size_t>{1, 15}, std::pair<size_t, size_t>{2, 13});
+  EXPECT_FALSE(unaligned.mapping().is_tile_aligned());
+  EXPECT_TRUE(unaligned.mapping().is_contiguous_tiled());
+  EXPECT_EQ(unaligned.mapping().tile_offset(0), size_t{1});
+  EXPECT_EQ(unaligned.mapping().tile_offset(1), size_t{2});
+  EXPECT_EQ(unaligned.mapping().slice_stride(0), size_t{1});
+  EXPECT_EQ(unaligned.mapping().slice_stride(1), size_t{1});
+
+  // Single-tile strided slice: {0, 4} x {0, 4}
+  const auto single_tile = std::submdspan(fixed_k, std::pair<size_t, size_t>{0, 4}, std::pair<size_t, size_t>{0, 4});
+  EXPECT_TRUE(single_tile.mapping().is_strided());
+  EXPECT_TRUE(single_tile.mapping().is_dim_strided(0));
+  EXPECT_TRUE(single_tile.mapping().is_dim_strided(1));
+  EXPECT_TRUE(single_tile.mapping().is_tile_aligned());
+  EXPECT_EQ(single_tile.mapping().tile_jump(0), size_t{0});
+  EXPECT_EQ(single_tile.mapping().tile_jump(1), size_t{0});
+  EXPECT_EQ(single_tile.mapping().elem_step(0), single_tile.mapping().stride(0));
+  EXPECT_EQ(single_tile.mapping().elem_step(1), single_tile.mapping().stride(1));
+
+  // Non-unit strided slice: step 2 along dim 0
+  const auto stepped = std::submdspan(fixed_k, rng_slice(0, 16, 2), std::full_extent);
+  EXPECT_FALSE(stepped.mapping().is_strided());
+  EXPECT_FALSE(stepped.mapping().is_contiguous_tiled());
+  EXPECT_FALSE(stepped.mapping().is_tile_aligned());
+  EXPECT_FALSE(stepped.mapping().is_dim_contiguous_tiled(0));
+  EXPECT_TRUE(stepped.mapping().is_dim_contiguous_tiled(1));
+  EXPECT_EQ(stepped.mapping().slice_stride(0), size_t{2});
+
+  // Empty slice
+  const auto empty = std::submdspan(fixed_k, std::pair<size_t, size_t>{4, 4}, std::full_extent);
+  EXPECT_TRUE(empty.mapping().is_strided());
+  EXPECT_TRUE(empty.mapping().is_tile_aligned());
+  EXPECT_TRUE(empty.mapping().is_contiguous_tiled());
+  EXPECT_EQ(empty.mapping().tile_stride(0), size_t{0});
+  EXPECT_EQ(empty.mapping().tile_stride(1), size_t{0});
+}
 #endif // LAYOUT_TILED_HAS_SUBMDSPAN
