@@ -5,6 +5,7 @@
 #define INCLUDED_LAYOUT_TILED_DETAIL_BASIC_TILED_MAPPING
 
 #include <array>
+#include <bit>
 #include <cassert>
 #include <concepts>
 #include <cstddef>
@@ -83,6 +84,10 @@ private:
     return outer_left_ ? (rank_ - 1 - k) : k;
   }
 
+  IAI_HOST_DEVICE inline static constexpr auto outer_pos_of(size_t dim) noexcept -> size_t {
+    return outer_left_ ? (rank_ - 1 - dim) : dim;
+  }
+
   template <size_t Dim>
   static consteval auto inner_stride_of() noexcept -> uindex_type {
     if constexpr (inner_left_) {
@@ -93,10 +98,10 @@ private:
   }
 
   template <size_t K>
-  static consteval auto outer_tile_prefix() noexcept -> uindex_type {
+  static consteval auto outer_tile_full_prefix() noexcept -> uindex_type {
     constexpr std::array<size_t, rank_> tiles{TileExtents...};
     uindex_type prod = 1;
-    for (size_t j = 1; j <= K; ++j) {
+    for (size_t j = 0; j <= K; ++j) {
       prod = static_cast<uindex_type>(prod * static_cast<uindex_type>(tiles[outer_dim(j)]));
     }
     return prod;
@@ -253,33 +258,7 @@ public:
 
   /// True when every valid extent instantiation of Extents is globally strided.
   IAI_HOST_DEVICE inline static constexpr auto is_always_strided() noexcept -> bool {
-    constexpr std::array<size_t, rank_> tiles{TileExtents...};
-    constexpr std::array<size_t, rank_> static_exts = []() consteval -> std::array<size_t, rank_> {
-      std::array<size_t, rank_> result{};
-      for (size_t d = 0; d < rank_; ++d) {
-        result[d] = extents_type::static_extent(d);
-      }
-      return result;
-    }();
-    for (size_t d = 0; d < rank_; ++d) {
-      if (static_exts[d] == 0) {
-        return true;
-      }
-    }
-    bool faster_all_single_tile = true;
-    for (size_t k = rank_; k > 0; --k) {
-      const size_t d           = outer_dim(k - 1);
-      const bool unit_tile     = (tiles[d] == 1);
-      const bool static_single = (static_exts[d] != std::dynamic_extent) && (static_exts[d] == tiles[d]);
-      const bool boundary_strided
-        = faster_all_single_tile
-          && (static_cast<uindex_type>(static_cast<uindex_type>(tiles[d]) * tstrides_[d]) == tile_size_);
-      if (!unit_tile && !static_single && !boundary_strided) {
-        return false;
-      }
-      faster_all_single_tile = faster_all_single_tile && static_single;
-    }
-    return true;
+    return is_always_strided_impl(std::make_index_sequence<rank_>());
   }
 
   /// Always unique.
@@ -330,21 +309,16 @@ public:
     if (textents_[dim] != index_type{1}) {
       return static_cast<index_type>(tstrides_[dim]);
     }
-    uindex_type outer_stride = tile_size_;
-    for (size_t k = rank_; k > 0; --k) {
-      const size_t d = outer_dim(k - 1);
-      if (d == dim) {
-        return static_cast<index_type>(outer_stride);
-      }
-      outer_stride = static_cast<uindex_type>(
-        outer_stride * static_cast<uindex_type>(ntiles_in_extent(static_cast<rank_type>(d)))
-      );
-    }
-    return static_cast<index_type>(outer_stride);
+    return tile_grid_strides()[dim];
   }
   /* --- END REQUIRED MEMBERS --- */
 
   /* --- PUBLIC HELPER MEMBERS --- */
+  struct tile_local_coords {
+    std::array<index_type, rank_> tile{};
+    std::array<index_type, rank_> local{};
+  };
+
   IAI_HOST_DEVICE inline static constexpr auto textents() noexcept -> std::array<index_type, sizeof...(TileExtents)> {
     return textents_;
   }
@@ -362,6 +336,88 @@ public:
 
   IAI_HOST_DEVICE inline static constexpr auto tile_size() noexcept -> index_type {
     return static_cast<index_type>(tile_size_);
+  }
+
+  /// True when the fastest outer dimension collapses to a single linear stride
+  /// (tile_grid_stride<fast_dim()>() == textent(fast_dim()) * tstride(fast_dim())).
+  IAI_HOST_DEVICE inline static constexpr auto has_linear_fast_dim() noexcept -> bool {
+    return fast_dim_collapses_;
+  }
+
+  /// Fastest outer dimension in the tile grid.
+  IAI_HOST_DEVICE inline static constexpr auto fast_dim() noexcept -> rank_type {
+    return static_cast<rank_type>(fast_dim_);
+  }
+
+  /// True when crossing tile boundaries along Dim introduces zero address
+  /// discontinuity relative to tstride(Dim) for every valid extent instantiation.
+  template <size_t Dim>
+    requires (Dim < rank_)
+  IAI_HOST_DEVICE inline static constexpr auto is_axis_boundary_continuous() noexcept -> bool {
+    constexpr std::array<size_t, rank_> tiles{TileExtents...};
+    constexpr size_t k = outer_pos_of(Dim);
+    for (size_t j = k + 1; j < rank_; ++j) {
+      const size_t faster = outer_dim(j);
+      if (extents_type::static_extent(faster) == std::dynamic_extent
+          || extents_type::static_extent(faster) != tiles[faster]) {
+        return false;
+      }
+    }
+    return static_cast<uindex_type>(static_cast<uindex_type>(TileExtents...[Dim]) * tstrides_[Dim]) == tile_size_;
+  }
+
+  /// True when dimension Dim has a single global linear stride across every valid
+  /// extent instantiation of Extents.
+  template <size_t Dim>
+    requires (Dim < rank_)
+  IAI_HOST_DEVICE inline static constexpr auto is_axis_linear() noexcept -> bool {
+    return TileExtents...[Dim] == 1
+           || (extents_type::static_extent(Dim) != std::dynamic_extent && extents_type::static_extent(Dim) == TileExtents...[Dim])
+           || is_axis_boundary_continuous<Dim>();
+  }
+
+  /// Per-dimension compile-time flags indicating whether each axis is globally linear.
+  IAI_HOST_DEVICE inline static constexpr auto linear_axes() noexcept -> std::array<bool, rank_> {
+    return linear_axes_impl(std::make_index_sequence<rank_>());
+  }
+
+  /// Number of tiles along each dimension, unrolled with compile-time tile extents.
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_extents() const noexcept -> std::array<index_type, rank_> {
+    return tile_grid_extents_impl(std::make_index_sequence<rank_>());
+  }
+
+  /// Linear element stride between adjacent tiles along compile-time dimension Dim (division-free).
+  template <size_t Dim>
+    requires (Dim < rank_)
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_stride() const noexcept -> index_type {
+    constexpr size_t k = outer_pos_of(Dim);
+    return static_cast<index_type>(eval_tile_grid_stride_at<k>(std::make_index_sequence<rank_ - 1 - k>()));
+  }
+
+  /// Linear element strides between adjacent tiles along every dimension (division-free).
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_strides() const noexcept -> std::array<index_type, rank_> {
+    return cast_uindex_array(eval_tile_grid_strides_u(), std::make_index_sequence<rank_>());
+  }
+
+  /// Linear base offset of the tile identified by tile coordinates (division-free).
+  template <class... Idxs>
+    requires (rank_ == sizeof...(Idxs)) && (index_convertible<Idxs, index_type> && ...)
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_offset(Idxs... tile_idxs) const noexcept -> index_type {
+    return static_cast<index_type>(
+      eval_tile_grid_offset(convert_tile_indices(std::make_index_sequence<rank_>(), std::move(tile_idxs)...))
+    );
+  }
+
+  /// Splits logical coordinates into tile coordinates and intra-tile local coordinates
+  /// with a single divmod per dimension.
+  template <class... Idxs>
+    requires (rank_ == sizeof...(Idxs)) && (index_convertible<Idxs, index_type> && ...)
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_and_local_coords(Idxs... idxs) const noexcept
+    -> tile_local_coords {
+    return eval_tile_and_local_coords(
+      convert_indices(std::make_index_sequence<rank_>(), std::move(idxs)...),
+      std::make_index_sequence<rank_>()
+    );
   }
 
   [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto ntiles_in_extent(rank_type ext) const noexcept -> index_type {
@@ -417,6 +473,10 @@ private:
   IAI_ALWAYS_INLINE static constexpr auto divmod_coord(uindex_type coord) noexcept -> divmod_result {
     if constexpr (TileExtents...[Dim] == 1) {
       return {coord, uindex_type{0}};
+    } else if constexpr (std::has_single_bit(TileExtents...[Dim])) {
+      constexpr auto shift = static_cast<unsigned>(std::countr_zero(TileExtents...[Dim]));
+      constexpr auto mask  = static_cast<uindex_type>(TileExtents...[Dim] - 1);
+      return {static_cast<uindex_type>(coord >> shift), static_cast<uindex_type>(coord & mask)};
     } else {
       constexpr auto t = static_cast<uindex_type>(TileExtents...[Dim]);
       const auto q     = static_cast<uindex_type>(coord / t);
@@ -436,51 +496,69 @@ private:
     }
   }
 
-  IAI_ALWAYS_INLINE static constexpr auto scale_by_t0(uindex_type value) noexcept -> uindex_type {
-    constexpr auto t0 = static_cast<uindex_type>(TileExtents...[outer_dim(0)]);
-    if constexpr (t0 == 1) {
-      return value;
+  template <size_t K>
+  IAI_ALWAYS_INLINE static constexpr auto
+  scale_tile_term(uindex_type tile_coord, const std::array<uindex_type, rank_>& strides) noexcept -> uindex_type {
+    constexpr size_t d = outer_dim(K);
+    if constexpr (K + 1 == rank_) {
+      if constexpr (tile_size_ == 1) {
+        return tile_coord;
+      } else {
+        return static_cast<uindex_type>(tile_coord * tile_size_);
+      }
     } else {
-      return static_cast<uindex_type>(value * t0);
+      return static_cast<uindex_type>(tile_coord * strides[d]);
     }
   }
 
-  template <size_t K, bool IncludeInner>
-  IAI_ALWAYS_INLINE constexpr void
-  horner_step(const std::array<uindex_type, rank_>& coords, uindex_type& acc, uindex_type& inner) const noexcept {
-    constexpr size_t d       = outer_dim(K);
-    constexpr uindex_type tp = outer_tile_prefix<K>();
-    const auto dm            = divmod_coord<d>(coords[d]);
-    const auto ext           = static_cast<uindex_type>(extents_.extent(static_cast<rank_type>(d)));
-    uindex_type q_scaled     = dm.quot;
-    if constexpr (tp != 1) {
-      q_scaled = static_cast<uindex_type>(dm.quot * tp);
-    }
-    acc = static_cast<uindex_type>(acc * ext + q_scaled);
-    if constexpr (IncludeInner) {
-      inner = static_cast<uindex_type>(inner + scale_inner<d>(dm.rem));
+  template <size_t K>
+  IAI_ALWAYS_INLINE static constexpr auto
+  eval_coord_term(const std::array<uindex_type, rank_>& coords, const std::array<uindex_type, rank_>& strides) noexcept
+    -> uindex_type {
+    constexpr size_t d = outer_dim(K);
+    if constexpr (fast_dim_collapses_ && K + 1 == rank_) {
+      if constexpr (inner_stride_of<d>() == 1) {
+        return coords[d];
+      } else {
+        return static_cast<uindex_type>(coords[d] * inner_stride_of<d>());
+      }
+    } else {
+      const auto dm = divmod_coord<d>(coords[d]);
+      return static_cast<uindex_type>(scale_tile_term<K>(dm.quot, strides) + scale_inner<d>(dm.rem));
     }
   }
 
-  template <bool IncludeInner, size_t... Ks>
-  IAI_ALWAYS_INLINE constexpr void eval_outer_inner_steps(
+  template <size_t... Ks>
+  IAI_ALWAYS_INLINE static constexpr auto eval_offset_terms(
     const std::array<uindex_type, rank_>& coords,
-    uindex_type& acc,
-    uindex_type& inner,
+    const std::array<uindex_type, rank_>& strides,
     std::index_sequence<Ks...>
-  ) const noexcept {
-    (horner_step<Ks + 1, IncludeInner>(coords, acc, inner), ...);
+  ) noexcept -> uindex_type {
+    // Left-associative sum in outer order (slowest -> fastest) keeps outer
+    // dimensions grouped so LICM hoists them cleanly out of inner loops.
+    uindex_type total = 0;
+    ((total = static_cast<uindex_type>(total + eval_coord_term<Ks>(coords, strides))), ...);
+    return total;
+  }
+
+  template <size_t... Ks>
+  IAI_ALWAYS_INLINE static constexpr auto eval_tile_offset_outer_terms(
+    const std::array<uindex_type, rank_>& coords,
+    const std::array<uindex_type, rank_>& strides,
+    std::index_sequence<Ks...>
+  ) noexcept -> uindex_type {
+    uindex_type total = 0;
+    ((total = static_cast<uindex_type>(
+        total + scale_tile_term<Ks>(divmod_coord<outer_dim(Ks)>(coords[outer_dim(Ks)]).quot, strides)
+      )),
+     ...);
+    return total;
   }
 
   [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
   eval_tile_offset_outer(const std::array<uindex_type, rank_>& coords) const noexcept -> uindex_type {
-    constexpr size_t d0 = outer_dim(0);
-    uindex_type acc     = divmod_coord<d0>(coords[d0]).quot;
-    uindex_type unused  = 0;
-    if constexpr (rank_ > 1) {
-      eval_outer_inner_steps<false>(coords, acc, unused, std::make_index_sequence<rank_ - 1>());
-    }
-    return scale_by_t0(acc);
+    const auto strides = eval_tile_grid_strides_u();
+    return eval_tile_offset_outer_terms(coords, strides, std::make_index_sequence<rank_>());
   }
 
   template <size_t... Is>
@@ -499,33 +577,145 @@ private:
   eval_offset(const std::array<uindex_type, rank_>& coords) const noexcept -> index_type {
     if constexpr (rank_ == 1) {
       return static_cast<index_type>(coords[0]);
-    } else if constexpr (fast_dim_collapses_) {
-      // When outer_stride[fast_dim_] == TileExtents[fast_dim_] * inner_stride[fast_dim_] (all ltr/rtl,
-      // plus degenerate rtr<1,...,1,T> and ltl<T,1,...,1>), fast_dim_ collapses to a linear stride with
-      // zero division/modulo on coords[fast_dim_] and zero extent divisions across all dimensions.
-      constexpr size_t d0 = outer_dim(0);
-      const auto dm0      = divmod_coord<d0>(coords[d0]);
-      uindex_type acc     = dm0.quot;
-      uindex_type inner   = scale_inner<d0>(dm0.rem);
-      if constexpr (rank_ > 2) {
-        eval_outer_inner_steps<true>(coords, acc, inner, std::make_index_sequence<rank_ - 2>());
-      }
-      constexpr uindex_type fast_prefix = outer_tile_prefix<rank_ - 2>();
-      const auto fast_ext               = static_cast<uindex_type>(extents_.extent(static_cast<rank_type>(fast_dim_)));
-      uindex_type fast_scaled           = coords[fast_dim_];
-      if constexpr (fast_prefix != 1) {
-        fast_scaled = static_cast<uindex_type>(coords[fast_dim_] * fast_prefix);
-      }
-      const auto combined = static_cast<uindex_type>(acc * fast_ext + fast_scaled);
-      return static_cast<index_type>(scale_by_t0(combined) + inner);
     } else {
-      constexpr size_t d0 = outer_dim(0);
-      const auto dm0      = divmod_coord<d0>(coords[d0]);
-      uindex_type acc     = dm0.quot;
-      uindex_type inner   = scale_inner<d0>(dm0.rem);
-      eval_outer_inner_steps<true>(coords, acc, inner, std::make_index_sequence<rank_ - 1>());
-      return static_cast<index_type>(scale_by_t0(acc) + inner);
+      const auto strides = eval_tile_grid_strides_u();
+      return static_cast<index_type>(eval_offset_terms(coords, strides, std::make_index_sequence<rank_>()));
     }
+  }
+
+  template <size_t... Is>
+  IAI_HOST_DEVICE inline static constexpr auto is_always_strided_impl(std::index_sequence<Is...>) noexcept -> bool {
+    if constexpr (((extents_type::static_extent(Is) == 0) || ...)) {
+      return true;
+    } else {
+      return (is_axis_linear<Is>() && ...);
+    }
+  }
+
+  template <size_t... Is>
+  IAI_HOST_DEVICE inline static constexpr auto linear_axes_impl(std::index_sequence<Is...>) noexcept
+    -> std::array<bool, rank_> {
+    return {is_axis_linear<Is>()...};
+  }
+
+  template <size_t... Is>
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_extents_impl(std::index_sequence<Is...>) const noexcept
+    -> std::array<index_type, rank_> {
+    return {static_cast<index_type>(
+      divmod_coord<Is>(static_cast<uindex_type>(extents_.extent(static_cast<rank_type>(Is)))).quot
+    )...};
+  }
+
+  template <size_t K, size_t... Js>
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto eval_tile_grid_stride_at(std::index_sequence<Js...>) const noexcept
+    -> uindex_type {
+    return static_cast<uindex_type>(
+      (static_cast<calc_uindex_type>(outer_tile_full_prefix<K>()) * ...
+       * static_cast<calc_uindex_type>(extents_.extent(static_cast<rank_type>(outer_dim(K + 1 + Js)))))
+    );
+  }
+
+  template <size_t RevK>
+  IAI_ALWAYS_INLINE constexpr void
+  fill_tile_grid_stride_u_step(std::array<uindex_type, rank_>& result, uindex_type& suffix_ext) const noexcept {
+    constexpr size_t k    = rank_ - 1 - RevK;
+    constexpr size_t d    = outer_dim(k);
+    constexpr auto prefix = outer_tile_full_prefix<k>();
+    result[d]
+      = static_cast<uindex_type>(static_cast<calc_uindex_type>(prefix) * static_cast<calc_uindex_type>(suffix_ext));
+    if constexpr (k > 0) {
+      suffix_ext = static_cast<uindex_type>(
+        static_cast<calc_uindex_type>(suffix_ext)
+        * static_cast<calc_uindex_type>(extents_.extent(static_cast<rank_type>(d)))
+      );
+    }
+  }
+
+  template <size_t... RevKs>
+  IAI_ALWAYS_INLINE constexpr void fill_tile_grid_strides_u_impl(
+    std::array<uindex_type, rank_>& result,
+    uindex_type& suffix_ext,
+    std::index_sequence<RevKs...>
+  ) const noexcept {
+    (fill_tile_grid_stride_u_step<RevKs>(result, suffix_ext), ...);
+  }
+
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto eval_tile_grid_strides_u() const noexcept
+    -> std::array<uindex_type, rank_> {
+    std::array<uindex_type, rank_> result{};
+    uindex_type suffix_ext = 1;
+    fill_tile_grid_strides_u_impl(result, suffix_ext, std::make_index_sequence<rank_>());
+    return result;
+  }
+
+  template <size_t... Is>
+  IAI_ALWAYS_INLINE static constexpr auto
+  cast_uindex_array(const std::array<uindex_type, rank_>& values, std::index_sequence<Is...>) noexcept
+    -> std::array<index_type, rank_> {
+    return {static_cast<index_type>(values[Is])...};
+  }
+
+  template <size_t... Ks>
+  IAI_ALWAYS_INLINE static constexpr auto eval_tile_grid_offset_terms(
+    const std::array<uindex_type, rank_>& tile_coords,
+    const std::array<uindex_type, rank_>& strides,
+    std::index_sequence<Ks...>
+  ) noexcept -> uindex_type {
+    uindex_type total = 0;
+    ((total = static_cast<uindex_type>(total + scale_tile_term<Ks>(tile_coords[outer_dim(Ks)], strides))), ...);
+    return total;
+  }
+
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
+  eval_tile_grid_offset(const std::array<uindex_type, rank_>& tile_coords) const noexcept -> uindex_type {
+    const auto strides = eval_tile_grid_strides_u();
+    return eval_tile_grid_offset_terms(tile_coords, strides, std::make_index_sequence<rank_>());
+  }
+
+  template <size_t... Is>
+  IAI_ALWAYS_INLINE static constexpr auto
+  eval_tile_and_local_coords(const std::array<uindex_type, rank_>& coords, std::index_sequence<Is...>) noexcept
+    -> tile_local_coords {
+    const std::array<divmod_result, rank_> dm{divmod_coord<Is>(coords[Is])...};
+    return {
+      .tile  = {static_cast<index_type>(dm[Is].quot)...},
+      .local = {static_cast<index_type>(dm[Is].rem)...},
+    };
+  }
+
+  template <size_t Dim, class From>
+    requires index_convertible<From, index_type>
+  IAI_ALWAYS_INLINE constexpr auto convert_tile_idx(From&& value) const noexcept -> uindex_type {
+    if constexpr (std::integral<std::remove_cvref_t<From>>) {
+      assert(
+        "layout_tiled: out of bounds tile indexing"
+        && is_idx_in_extent(
+          static_cast<index_type>(
+            divmod_coord<Dim>(static_cast<uindex_type>(extents_.extent(static_cast<rank_type>(Dim)))).quot
+          ),
+          value
+        )
+      );
+      return static_cast<uindex_type>(static_cast<index_type>(value));
+    } else {
+      const auto converted = static_cast<index_type>(std::forward<From>(value));
+      assert(
+        "layout_tiled: out of bounds tile indexing"
+        && is_idx_in_extent(
+          static_cast<index_type>(
+            divmod_coord<Dim>(static_cast<uindex_type>(extents_.extent(static_cast<rank_type>(Dim)))).quot
+          ),
+          converted
+        )
+      );
+      return static_cast<uindex_type>(converted);
+    }
+  }
+
+  template <size_t... Is, class... Idxs>
+  IAI_ALWAYS_INLINE constexpr auto convert_tile_indices(std::index_sequence<Is...>, Idxs&&... idxs) const noexcept
+    -> std::array<uindex_type, rank_> {
+    return {convert_tile_idx<Is>(std::forward<Idxs>(idxs))...};
   }
 
   template <size_t... Is, class... Idxs>

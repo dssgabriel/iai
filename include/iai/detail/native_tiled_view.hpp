@@ -16,6 +16,7 @@
 #include <utility>
 
 #include "layout_tiled_mapping.hpp"
+#include <layout_tiled/detail/macros.hpp>
 
 namespace iai::detail {
 
@@ -51,50 +52,36 @@ public:
 
   explicit constexpr native_tile_decomposition(mapping_type mapping) noexcept : mapping_(mapping) {}
 
-  [[nodiscard]] static constexpr auto local_extents() noexcept -> coordinate_type {
-    coordinate_type result{};
-    for (std::size_t dimension = 0; dimension < rank; ++dimension) {
-      result[dimension] = static_cast<index_type>(traits_type::tile_extents[dimension]);
-    }
-    return result;
+  [[nodiscard]] IAI_ALWAYS_INLINE static constexpr auto local_extents() noexcept -> coordinate_type {
+    return mapping_type::textents();
   }
 
-  [[nodiscard]] constexpr auto tile_grid_extents() const noexcept -> coordinate_type {
-    coordinate_type result{};
-    for (std::size_t dimension = 0; dimension < rank; ++dimension) {
-      result[dimension] = mapping_.ntiles_in_extent(static_cast<typename mapping_type::rank_type>(dimension));
-    }
-    return result;
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_extents() const noexcept -> coordinate_type {
+    return mapping_.tile_grid_extents();
   }
 
-  [[nodiscard]] constexpr auto split(const coordinate_type& logical) const noexcept -> hierarchical_coordinate_type {
-    hierarchical_coordinate_type result{};
-    const coordinate_type extents = local_extents();
-    for (std::size_t dimension = 0; dimension < rank; ++dimension) {
-      assert(logical[dimension] < mapping_.extents().extent(dimension));
-      result.local[dimension] = logical[dimension] % extents[dimension];
-      result.tile[dimension]  = logical[dimension] / extents[dimension];
-    }
-    return result;
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_strides() const noexcept -> coordinate_type {
+    return mapping_.tile_grid_strides();
   }
 
-  [[nodiscard]] constexpr auto tile_origin(const coordinate_type& tile) const noexcept -> coordinate_type {
-    coordinate_type result{};
-    const coordinate_type extents = local_extents();
-    for (std::size_t dimension = 0; dimension < rank; ++dimension) {
-      assert(tile[dimension] < mapping_.ntiles_in_extent(static_cast<typename mapping_type::rank_type>(dimension)));
-      result[dimension] = tile[dimension] * extents[dimension];
-    }
-    return result;
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto split(const coordinate_type& logical) const noexcept
+    -> hierarchical_coordinate_type {
+    return split_impl(logical, std::make_index_sequence<rank>());
   }
 
-  /// Partial evaluation of the fixed tile-grid coordinate.
-  [[nodiscard]] constexpr auto fixed_tile_offset(const coordinate_type& tile) const noexcept -> index_type {
-    return outer_offset(tile_origin(tile), std::make_index_sequence<rank>());
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_origin(const coordinate_type& tile) const noexcept
+    -> coordinate_type {
+    return tile_origin_impl(tile, std::make_index_sequence<rank>());
   }
 
-  [[nodiscard]] constexpr auto operator()(const hierarchical_coordinate_type& coordinate) const noexcept
+  /// Partial evaluation of the fixed tile-grid coordinate (zero divisions).
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto fixed_tile_offset(const coordinate_type& tile) const noexcept
     -> index_type {
+    return grid_offset(tile, std::make_index_sequence<rank>());
+  }
+
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
+  operator()(const hierarchical_coordinate_type& coordinate) const noexcept -> index_type {
     return fixed_tile_offset(coordinate.tile)
            + local_offset(
              coordinate.local,
@@ -105,9 +92,29 @@ public:
 
 private:
   template <std::size_t... Dimensions>
-  [[nodiscard]] constexpr auto
-  outer_offset(const coordinate_type& origin, std::index_sequence<Dimensions...>) const noexcept -> index_type {
-    return mapping_.tile_offset_outer(origin[Dimensions]...);
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
+  split_impl(const coordinate_type& logical, std::index_sequence<Dimensions...>) const noexcept
+    -> hierarchical_coordinate_type {
+    const auto split_res = mapping_.tile_and_local_coords(logical[Dimensions]...);
+    return {.local = split_res.local, .tile = split_res.tile};
+  }
+
+  template <std::size_t... Dimensions>
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
+  tile_origin_impl(const coordinate_type& tile, std::index_sequence<Dimensions...>) const noexcept -> coordinate_type {
+    assert([&] -> bool {
+      const auto grid = mapping_.tile_grid_extents();
+      return ((tile[Dimensions] < grid[Dimensions]) && ...);
+    }());
+    return {
+      static_cast<index_type>(tile[Dimensions] * static_cast<index_type>(traits_type::tile_extents[Dimensions]))...
+    };
+  }
+
+  template <std::size_t... Dimensions>
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
+  grid_offset(const coordinate_type& tile, std::index_sequence<Dimensions...>) const noexcept -> index_type {
+    return mapping_.tile_grid_offset(tile[Dimensions]...);
   }
 
   template <std::size_t... Dimensions>
@@ -202,13 +209,9 @@ public:
     return origin_;
   }
 
-  [[nodiscard]] constexpr auto bind_tile(const coordinate_type& coordinates) const noexcept -> tile_type {
-    std::size_t relative_offset = 0;
-    for (std::size_t dimension = 0; dimension < rank; ++dimension) {
-      assert(coordinates[dimension] >= origin_[dimension]);
-      relative_offset
-        += static_cast<std::size_t>(coordinates[dimension] - origin_[dimension]) * tile_strides_[dimension];
-    }
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto bind_tile(const coordinate_type& coordinates) const noexcept
+    -> tile_type {
+    const std::size_t relative_offset = relative_tile_offset(coordinates, std::make_index_sequence<rank>());
     if (relative_offset == 0) {
       return origin_tile_;
     }
@@ -217,24 +220,26 @@ public:
   }
 
 private:
-  [[nodiscard]] static constexpr auto make_tile_strides(const tiled_type& tiled) noexcept
+  template <std::size_t... Dimensions>
+  [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto
+  relative_tile_offset(const coordinate_type& coordinates, std::index_sequence<Dimensions...>) const noexcept
+    -> std::size_t {
+    assert(((coordinates[Dimensions] >= origin_[Dimensions]) && ...));
+    return (
+      (static_cast<std::size_t>(coordinates[Dimensions] - origin_[Dimensions]) * tile_strides_[Dimensions]) + ...
+    );
+  }
+
+  template <std::size_t... Dimensions>
+  [[nodiscard]] IAI_ALWAYS_INLINE static constexpr auto
+  to_size_array(const coordinate_type& values, std::index_sequence<Dimensions...>) noexcept
     -> std::array<std::size_t, rank> {
-    std::array<std::size_t, rank> result{};
-    const auto grid_extents = tiled.tile_grid_extents();
-    std::size_t stride      = tile_mapping_type(tile_extents_type{}).required_span_size();
-    if constexpr (std::is_same_v<typename traits_type::outer_layout_type, std::layout_right>) {
-      for (std::size_t position = rank; position > 0; --position) {
-        const std::size_t dimension = position - 1;
-        result[dimension]           = stride;
-        stride *= static_cast<std::size_t>(grid_extents[dimension]);
-      }
-    } else {
-      for (std::size_t dimension = 0; dimension < rank; ++dimension) {
-        result[dimension] = stride;
-        stride *= static_cast<std::size_t>(grid_extents[dimension]);
-      }
-    }
-    return result;
+    return {static_cast<std::size_t>(values[Dimensions])...};
+  }
+
+  [[nodiscard]] IAI_ALWAYS_INLINE static constexpr auto make_tile_strides(const tiled_type& tiled) noexcept
+    -> std::array<std::size_t, rank> {
+    return to_size_array(tiled.source().mapping().tile_grid_strides(), std::make_index_sequence<rank>());
   }
 
   coordinate_type origin_{};

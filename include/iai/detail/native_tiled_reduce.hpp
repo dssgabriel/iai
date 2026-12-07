@@ -189,18 +189,8 @@ consteval auto native_inner_stride_for_axis(const std::size_t axis) -> std::size
   if (dimension == Binding::axes_type::size) {
     return std::numeric_limits<std::size_t>::max();
   }
-
-  std::size_t stride = 1;
-  if constexpr (std::is_same_v<typename native_mapping_traits<Binding>::inner_layout_type, std::layout_right>) {
-    for (std::size_t current = dimension + 1; current < Binding::axes_type::size; ++current) {
-      stride *= native_mapping_traits<Binding>::tile_extents[current];
-    }
-  } else {
-    for (std::size_t current = 0; current < dimension; ++current) {
-      stride *= native_mapping_traits<Binding>::tile_extents[current];
-    }
-  }
-  return stride;
+  using mapping_type = typename native_mapping_traits<Binding>::mapping_type;
+  return static_cast<std::size_t>(mapping_type::tstride(static_cast<typename mapping_type::rank_type>(dimension)));
 }
 
 template <class InputTuple, std::size_t... InputIndexes>

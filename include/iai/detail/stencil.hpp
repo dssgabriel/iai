@@ -227,10 +227,8 @@ template <class View>
 IAI_ALWAYS_INLINE auto stencil_strides(const View& view) {
   std::array<std::size_t, View::rank()> result{};
   if constexpr (recognized_layout_tiled_mdspan<View>) {
-    using decomposition = native_tile_decomposition<typename View::mapping_type>;
-    constexpr typename decomposition::local_mapping_type mapping{};
     for (std::size_t d = 0; d < View::rank(); ++d) {
-      result[d] = static_cast<std::size_t>(mapping.stride(d));
+      result[d] = static_cast<std::size_t>(View::mapping_type::tstride(static_cast<typename View::rank_type>(d)));
     }
   } else {
     for (std::size_t d = 0; d < View::rank(); ++d) {
@@ -802,18 +800,12 @@ template <class Input, class Points>
 inline constexpr auto static_stencil_native_plan = make_stencil_native_plan<Input>(Points{});
 
 template <class View>
-auto stencil_outer_strides(const View& view) {
+IAI_ALWAYS_INLINE auto stencil_outer_strides(const View& view) {
   std::array<std::size_t, View::rank()> result{};
   if constexpr (recognized_layout_tiled_mdspan<View>) {
-    constexpr auto tile = layout_tiled_mapping_traits<typename View::mapping_type>::tile_extents;
-    std::size_t stride  = 1;
-    for (const auto extent : tile) {
-      stride *= extent;
-    }
-    for (std::size_t position = 0; position < View::rank(); ++position) {
-      const auto d = stencil_outer_left<View>() ? position : View::rank() - 1 - position;
-      result[d]    = stride;
-      stride *= static_cast<std::size_t>(view.extent(d)) / tile[d];
+    const auto strides = view.mapping().tile_grid_strides();
+    for (std::size_t d = 0; d < View::rank(); ++d) {
+      result[d] = static_cast<std::size_t>(strides[d]);
     }
   }
   return result;
@@ -909,8 +901,16 @@ struct stencil_axis_events {
 
 template <std::size_t Axis, class Input, class Points>
 constexpr auto stencil_axis_cuts(const stencil_native_plan<Points::rank, Points::size>& plan) {
-  constexpr auto shape = layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+  using mapping_traits = layout_tiled_mapping_traits<typename Input::mapping_type>;
+  constexpr auto shape = mapping_traits::tile_extents;
   constexpr auto axis  = Axis;
+  stencil_axis_events<Points::size> events;
+  events.first[0] = 0;
+  events.first[1] = shape[axis];
+  events.second   = 2;
+  if constexpr (mapping_traits::template is_axis_boundary_continuous<axis>) {
+    return events;
+  }
   std::array<std::size_t, Points::size + 2> cuts{};
   cuts[0]           = 0;
   cuts[1]           = shape[axis];
@@ -933,7 +933,6 @@ constexpr auto stencil_axis_cuts(const stencil_native_plan<Points::rank, Points:
       ++count;
     }
   }
-  stencil_axis_events<Points::size> events;
   events.first     = cuts;
   events.second    = count;
   std::size_t next = 0;
@@ -1335,8 +1334,58 @@ IAI_ALWAYS_INLINE void stencil_native_rows(
   std::size_t output_offset = 0,
   std::size_t input_offset  = 0
 ) {
-  constexpr auto axis     = Left ? Points::rank - 1 - Depth : Depth;
-  constexpr auto shape    = layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+  constexpr auto axis                = Left ? Points::rank - 1 - Depth : Depth;
+  using mapping_traits               = layout_tiled_mapping_traits<typename Input::mapping_type>;
+  constexpr auto shape               = mapping_traits::tile_extents;
+  constexpr bool boundary_continuous = mapping_traits::template is_axis_boundary_continuous<axis>;
+  const auto first = box.begin[axis], last = box.end[axis];
+  if constexpr (boundary_continuous) {
+    // Along a boundary-continuous axis, tile_grid_stride[axis] == shape[axis] * tstride(axis),
+    // so tile-boundary crossings introduce zero address discontinuity (increment == 0).
+    if constexpr (Depth + 1 == Points::rank) {
+      if (first == 0 && last == shape[axis]) {
+        stencil_segment_loop<shape[axis], Simd>(
+          output,
+          inputs,
+          0,
+          shape[axis],
+          output.strides[axis],
+          inputs.strides[axis],
+          updater,
+          output_offset,
+          input_offset
+        );
+      } else {
+        stencil_segment_loop<0, Simd>(
+          output,
+          inputs,
+          0,
+          last - first,
+          output.strides[axis],
+          inputs.strides[axis],
+          updater,
+          output_offset,
+          input_offset
+        );
+      }
+    } else {
+      for (auto coordinate = first; coordinate < last; ++coordinate) {
+        stencil_native_rows<Left, Simd, Depth + 1, Output, Input, Points>(
+          output,
+          inputs,
+          box,
+          in_outer_strides,
+          cuts,
+          updater,
+          output_offset,
+          input_offset
+        );
+        output_offset += output.strides[axis];
+        input_offset += inputs.strides[axis];
+      }
+    }
+    return;
+  }
   const auto& active_cuts = [&]() -> const Cuts& {
     if constexpr (Points::is_static) {
       return static_stencil_all_cuts<Input, Points>;
@@ -1344,7 +1393,6 @@ IAI_ALWAYS_INLINE void stencil_native_rows(
       return cuts;
     }
   }();
-  const auto first = box.begin[axis], last = box.end[axis];
   const auto increment = in_outer_strides[axis] - shape[axis] * inputs.strides[axis];
   if constexpr (Depth + 1 == Points::rank) {
     bool used_static = false;
@@ -1636,10 +1684,15 @@ auto prepare_stencil_host(
     stencil_outer_strides(input),
     stencil_outer_strides(output)
   };
-  if constexpr (recognized_layout_tiled_mdspan<Output> || recognized_layout_tiled_mdspan<Input>) {
-    constexpr auto shape = stencil_block_shape<Output, Input, Left>();
+  if constexpr (recognized_layout_tiled_mdspan<Output>) {
+    const auto grid_extents = output.mapping().tile_grid_extents();
     for (std::size_t d = 0; d < Points::rank; ++d) {
-      prepared.grid[d] = static_cast<std::size_t>(input.extent(d)) / shape[d];
+      prepared.grid[d] = static_cast<std::size_t>(grid_extents[d]);
+    }
+  } else if constexpr (recognized_layout_tiled_mdspan<Input>) {
+    const auto grid_extents = input.mapping().tile_grid_extents();
+    for (std::size_t d = 0; d < Points::rank; ++d) {
+      prepared.grid[d] = static_cast<std::size_t>(grid_extents[d]);
     }
   }
   return prepared;

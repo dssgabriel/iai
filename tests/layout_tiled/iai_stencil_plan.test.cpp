@@ -141,6 +141,119 @@ TEST(iai_stencil_plan, static_summary_reports_structural_bounds) {
   static_assert(summary.cut_events == 6);
   EXPECT_GT(summary.spans, 0);
 }
+
+TEST(iai_stencil_plan, boundary_continuous_axes_eliminate_stencil_cuts) {
+  constexpr auto star_2d = iai::neighborhood<0, 1>(
+    iai::offsets<iai::offset<-1, 0>, iai::offset<0, -1>, iai::offset<0, 0>, iai::offset<0, 1>, iai::offset<1, 0>>
+  );
+  using rtr_2d = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<4, 8>>;
+  using rtl_2d = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtl<4, 8>>;
+  using ltr_2d = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_ltr<4, 8>>;
+  using rtr_18 = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<1, 8>>;
+
+  constexpr auto rtr_2d_summary
+    = iai::detail::inspect_stencil_address_plan<false, true, rtr_2d, rtr_2d, decltype(star_2d)>();
+  constexpr auto rtl_2d_summary
+    = iai::detail::inspect_stencil_address_plan<false, true, rtl_2d, rtl_2d, decltype(star_2d)>();
+  constexpr auto ltr_2d_summary
+    = iai::detail::inspect_stencil_address_plan<true, true, ltr_2d, ltr_2d, decltype(star_2d)>();
+  constexpr auto rtr_18_summary
+    = iai::detail::inspect_stencil_address_plan<false, true, rtr_18, rtr_18, decltype(star_2d)>();
+
+  static_assert(rtr_2d_summary.cut_events == 4);
+  static_assert(rtl_2d_summary.cut_events == 2 && rtl_2d_summary.spans == 1 && rtl_2d_summary.packet_spans == 0);
+  static_assert(ltr_2d_summary.cut_events == 2 && ltr_2d_summary.spans == 1 && ltr_2d_summary.packet_spans == 0);
+  static_assert(rtr_18_summary.cut_events == 0 && rtr_18_summary.spans == 1 && rtr_18_summary.packet_spans == 0);
+
+  constexpr auto star_3d = iai::neighborhood<0, 1, 2>(iai::offsets<
+                                                      iai::offset<-1, 0, 0>,
+                                                      iai::offset<0, -1, 0>,
+                                                      iai::offset<0, 0, -1>,
+                                                      iai::offset<0, 0, 0>,
+                                                      iai::offset<0, 0, 1>,
+                                                      iai::offset<0, 1, 0>,
+                                                      iai::offset<1, 0, 0>>);
+  using rtr_3d           = std::mdspan<double, std::dextents<std::size_t, 3>, layout_tiled::layout_rtr<2, 4, 8>>;
+  using rtl_3d           = std::mdspan<double, std::dextents<std::size_t, 3>, layout_tiled::layout_rtl<2, 4, 8>>;
+  using rtr_3d_u0        = std::mdspan<double, std::dextents<std::size_t, 3>, layout_tiled::layout_rtr<1, 4, 8>>;
+  constexpr auto rtr_3d_summary
+    = iai::detail::inspect_stencil_address_plan<false, true, rtr_3d, rtr_3d, decltype(star_3d)>();
+  constexpr auto rtl_3d_summary
+    = iai::detail::inspect_stencil_address_plan<false, true, rtl_3d, rtl_3d, decltype(star_3d)>();
+  constexpr auto rtr_3d_u0_summary
+    = iai::detail::inspect_stencil_address_plan<false, true, rtr_3d_u0, rtr_3d_u0, decltype(star_3d)>();
+  static_assert(rtr_3d_summary.cut_events == 5);
+  static_assert(rtl_3d_summary.cut_events == 3 && rtl_3d_summary.spans == 1 && rtl_3d_summary.packet_spans == 0);
+  static_assert(rtr_3d_u0_summary.cut_events == 4);
+
+  // Runtime end-to-end check on boundary-continuous layouts (including clipped boundaries and asymmetric offsets)
+  auto verify_2d = [&]<class Layout>(std::size_t rows, std::size_t cols) -> void {
+    using view_t = std::mdspan<double, extents, Layout>;
+    typename view_t::mapping_type map(extents(rows, cols));
+    std::vector<double> in_buf(map.required_span_size()), out_buf(map.required_span_size(), -1.0);
+    view_t in(in_buf.data(), map), out(out_buf.data(), map);
+    for (std::size_t i = 0; i < rows; ++i) {
+      for (std::size_t j = 0; j < cols; ++j) {
+        in[i, j] = static_cast<double>(i * 100 + j + 1);
+      }
+    }
+    const auto update = [](double& dst, auto neighbors) -> void {
+      double acc = 0.0;
+      for (std::size_t k = 0; k < neighbors.size(); ++k) {
+        acc += static_cast<double>(k + 1) * neighbors[k];
+      }
+      dst = acc;
+    };
+    iai::stencil<0, 1>(out, in, star_2d, update);
+    for (std::size_t i = 0; i < rows; ++i) {
+      for (std::size_t j = 0; j < cols; ++j) {
+        if (i == 0 || i + 1 == rows || j == 0 || j + 1 == cols) {
+          EXPECT_EQ((out[i, j]), -1.0);
+        } else {
+          const double expected
+            = 1.0 * in[i - 1, j] + 2.0 * in[i, j - 1] + 3.0 * in[i, j] + 4.0 * in[i, j + 1] + 5.0 * in[i + 1, j];
+          EXPECT_EQ((out[i, j]), expected);
+        }
+      }
+    }
+  };
+  verify_2d.template operator()<layout_tiled::layout_rtl<4, 8>>(12, 24);
+  verify_2d.template operator()<layout_tiled::layout_ltr<4, 8>>(12, 24);
+  verify_2d.template operator()<layout_tiled::layout_rtr<1, 8>>(10, 24);
+  verify_2d.template operator()<layout_tiled::layout_ltl<8, 1>>(24, 10);
+
+  // 3D end-to-end check on layout_rtl<2, 4, 8>
+  {
+    using ext3   = std::dextents<std::size_t, 3>;
+    using view_t = std::mdspan<double, ext3, layout_tiled::layout_rtl<2, 4, 8>>;
+    typename view_t::mapping_type map(ext3(6, 12, 16));
+    std::vector<double> in_buf(map.required_span_size()), out_buf(map.required_span_size(), -3.0);
+    view_t in(in_buf.data(), map), out(out_buf.data(), map);
+    for (std::size_t i = 0; i < 6; ++i) {
+      for (std::size_t j = 0; j < 12; ++j) {
+        for (std::size_t k = 0; k < 16; ++k) {
+          in[i, j, k] = static_cast<double>(i * 1000 + j * 31 + k + 1);
+        }
+      }
+    }
+    iai::stencil<0, 1, 2>(out, in, star_3d, [](double& dst, auto n) -> void {
+      dst = n[0] + 2.0 * n[1] + 3.0 * n[2] + 4.0 * n[3] + 5.0 * n[4] + 6.0 * n[5] + 7.0 * n[6];
+    });
+    for (std::size_t i = 0; i < 6; ++i) {
+      for (std::size_t j = 0; j < 12; ++j) {
+        for (std::size_t k = 0; k < 16; ++k) {
+          if (i == 0 || i + 1 == 6 || j == 0 || j + 1 == 12 || k == 0 || k + 1 == 16) {
+            EXPECT_EQ((out[i, j, k]), -3.0);
+          } else {
+            const double expected = in[i - 1, j, k] + 2.0 * in[i, j - 1, k] + 3.0 * in[i, j, k - 1] + 4.0 * in[i, j, k]
+                                    + 5.0 * in[i, j, k + 1] + 6.0 * in[i, j + 1, k] + 7.0 * in[i + 1, j, k];
+            EXPECT_EQ((out[i, j, k]), expected);
+          }
+        }
+      }
+    }
+  }
+}
 template <class Layout>
 void check_macroblock_geometry() {
   using view = std::mdspan<double, extents, Layout>;
