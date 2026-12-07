@@ -1,6 +1,7 @@
 // tests/layout_tiled/iai_tiled_strided.test.cpp -*-C++-*-
 // SPDX-License-Identifier: Apache-2.0
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <tuple>
@@ -319,6 +320,327 @@ TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
   const auto out_step = std::submdspan(out_plane_i, make_strided_slice(0, n, 2), make_strided_slice(0, n, 2));
   EXPECT_FALSE(in_step.mapping().is_contiguous_tiled());
   check_2d_stencil(out_step, in_step, star_2d);
+}
+
+template <class Layout2D>
+void check_tier2_unaligned_gemm(
+  std::size_t i0,
+  std::size_t i1,
+  std::size_t j0,
+  std::size_t j1,
+  std::size_t k0,
+  std::size_t k1,
+  bool use_inout
+) {
+  constexpr std::size_t n = 16;
+  using ext2              = std::dextents<std::size_t, 2>;
+  using map2              = typename Layout2D::template mapping<ext2>;
+  const map2 m(ext2(n, n));
+  std::vector<double> a_buf(m.required_span_size()), b_buf(m.required_span_size()),
+    c_buf(m.required_span_size(), 3.25);
+  const std::mdspan<double, ext2, Layout2D> a(a_buf.data(), m);
+  const std::mdspan<double, ext2, Layout2D> b(b_buf.data(), m);
+  const std::mdspan<double, ext2, Layout2D> c(c_buf.data(), m);
+  for (std::size_t r = 0; r < n; ++r) {
+    for (std::size_t col = 0; col < n; ++col) {
+      a[r, col] = static_cast<double>((r * 5 + col * 3) % 19) - 9.0;
+      b[r, col] = static_cast<double>((r * 7 + col * 2) % 17) - 8.0;
+      c[r, col] = 3.25;
+    }
+  }
+  const auto a_sub
+    = std::submdspan(a, std::pair<std::size_t, std::size_t>{i0, i1}, std::pair<std::size_t, std::size_t>{k0, k1});
+  const auto b_sub
+    = std::submdspan(b, std::pair<std::size_t, std::size_t>{k0, k1}, std::pair<std::size_t, std::size_t>{j0, j1});
+  const auto c_sub
+    = std::submdspan(c, std::pair<std::size_t, std::size_t>{i0, i1}, std::pair<std::size_t, std::size_t>{j0, j1});
+  const auto init_val = use_inout ? 3.25 : 1.75;
+
+  if (use_inout) {
+    auto out_bind = iai::inout<I, J>(c_sub);
+    EXPECT_EQ(
+      (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
+        out_bind,
+        std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
+      )),
+      iai::detail::strided_tiled_reduce_path::tiled_peel_body_remainder
+    );
+    iai::md_reduce<K>(
+      out_bind,
+      iai::in<I, K>(a_sub),
+      iai::in<K, J>(b_sub),
+      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
+    );
+  } else {
+    auto out_bind = iai::out<I, J>(c_sub, init_val);
+    EXPECT_EQ(
+      (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
+        out_bind,
+        std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
+      )),
+      iai::detail::strided_tiled_reduce_path::tiled_peel_body_remainder
+    );
+    iai::md_reduce<K>(
+      out_bind,
+      iai::in<I, K>(a_sub),
+      iai::in<K, J>(b_sub),
+      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
+    );
+  }
+
+  for (std::size_t r = 0; r < n; ++r) {
+    for (std::size_t col = 0; col < n; ++col) {
+      if (r < i0 || r >= i1 || col < j0 || col >= j1) {
+        EXPECT_DOUBLE_EQ((c[r, col]), 3.25);
+      } else {
+        double expected = init_val;
+        for (std::size_t k = k0; k < k1; ++k) {
+          expected += a[r, k] * b[k, col];
+        }
+        EXPECT_DOUBLE_EQ((c[r, col]), expected);
+      }
+    }
+  }
+}
+
+TEST(iai_tiled_strided, tier2_unaligned_peel_body_remainder_reduce) {
+  // Peel + aligned full-tile body + remainder across all 4 base tiled layouts
+  check_tier2_unaligned_gemm<layout_tiled::layout_rtr<4, 4>>(1, 15, 2, 13, 3, 14, false);
+  check_tier2_unaligned_gemm<layout_tiled::layout_rtr<4, 4>>(1, 15, 2, 13, 3, 14, true);
+  check_tier2_unaligned_gemm<layout_tiled::layout_ltl<4, 4>>(1, 14, 3, 15, 2, 13, false);
+  check_tier2_unaligned_gemm<layout_tiled::layout_rtl<4, 4>>(2, 15, 1, 13, 1, 14, true);
+  check_tier2_unaligned_gemm<layout_tiled::layout_ltr<4, 4>>(3, 14, 2, 15, 1, 13, false);
+
+  // Short partial slice crossing a single tile boundary (zero full body tiles: peel + remainder only)
+  check_tier2_unaligned_gemm<layout_tiled::layout_rtr<4, 4>>(3, 6, 2, 7, 3, 6, false);
+
+  // Conflicting phases on shared axis K -> cleanly selects direct_fallback and preserves exact result
+  {
+    constexpr std::size_t n = 16;
+    using ext2              = std::dextents<std::size_t, 2>;
+    using layout2           = layout_tiled::layout_rtr<4, 4>;
+    const layout2::mapping<ext2> m(ext2(n, n));
+    std::vector<double> a_buf(m.required_span_size()), b_buf(m.required_span_size()),
+      c_buf(m.required_span_size(), 0.0);
+    const std::mdspan<double, ext2, layout2> a(a_buf.data(), m), b(b_buf.data(), m), c(c_buf.data(), m);
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = 0; j < n; ++j) {
+        a[i, j] = static_cast<double>(i + 3 * j + 1);
+        b[i, j] = static_cast<double>(2 * i + j + 1);
+      }
+    }
+    const auto a_sub
+      = std::submdspan(a, std::pair<std::size_t, std::size_t>{1, 13}, std::pair<std::size_t, std::size_t>{1, 13});
+    const auto b_sub
+      = std::submdspan(b, std::pair<std::size_t, std::size_t>{2, 14}, std::pair<std::size_t, std::size_t>{1, 13});
+    const auto c_sub
+      = std::submdspan(c, std::pair<std::size_t, std::size_t>{1, 13}, std::pair<std::size_t, std::size_t>{1, 13});
+    EXPECT_EQ(
+      (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
+        iai::out<I, J>(c_sub, 0.0),
+        std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
+      )),
+      iai::detail::strided_tiled_reduce_path::direct_fallback
+    );
+    iai::md_reduce<K>(
+      iai::out<I, J>(c_sub, 0.0),
+      iai::in<I, K>(a_sub),
+      iai::in<K, J>(b_sub),
+      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
+    );
+    for (std::size_t i = 0; i < 12; ++i) {
+      for (std::size_t j = 0; j < 12; ++j) {
+        double expected = 0.0;
+        for (std::size_t k = 0; k < 12; ++k) {
+          expected += a[1 + i, 1 + k] * b[2 + k, 1 + j];
+        }
+        EXPECT_DOUBLE_EQ((c[1 + i, 1 + j]), expected);
+      }
+    }
+  }
+}
+
+TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
+  constexpr auto star_2d = iai::neighborhood<0, 1>(
+    iai::offsets<iai::offset<-1, 0>, iai::offset<0, -1>, iai::offset<0, 0>, iai::offset<0, 1>, iai::offset<1, 0>>
+  );
+  const auto dyn_asym_2d = iai::neighborhood<0, 1>({{-2, 0}, {0, -1}, {0, 0}, {0, 2}, {1, 1}});
+
+  auto check_2d_halo_trim = [&]<class Layout2D>(std::size_t rows, std::size_t cols) -> void {
+    using ext2 = std::dextents<std::size_t, 2>;
+    const typename Layout2D::template mapping<ext2> m(ext2(rows, cols));
+    std::vector<double> in_buf(m.required_span_size()), out_buf(m.required_span_size(), -11.0);
+    const std::mdspan<double, ext2, Layout2D> in(in_buf.data(), m), out(out_buf.data(), m);
+    for (std::size_t i = 0; i < rows; ++i) {
+      for (std::size_t j = 0; j < cols; ++j) {
+        in[i, j] = static_cast<double>(i * 37 + j + 1);
+      }
+    }
+    // 1-cell halo trim: phase = (1, 1), non-multiple extents (rows - 2, cols - 2)
+    const auto in_sub = std::submdspan(
+      in,
+      std::pair<std::size_t, std::size_t>{1, rows - 1},
+      std::pair<std::size_t, std::size_t>{1, cols - 1}
+    );
+    const auto out_sub = std::submdspan(
+      out,
+      std::pair<std::size_t, std::size_t>{1, rows - 1},
+      std::pair<std::size_t, std::size_t>{1, cols - 1}
+    );
+    EXPECT_FALSE(in_sub.mapping().is_tile_aligned());
+    EXPECT_TRUE(in_sub.mapping().is_contiguous_tiled());
+    EXPECT_EQ(
+      iai::detail::inspect_stencil_tiled_strided_path(out_sub, in_sub),
+      iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
+    );
+
+    const auto run_and_verify = [&](const auto& nb) -> void {
+      std::ranges::fill(out_buf, -11.0);
+      iai::stencil<0, 1>(out_sub, in_sub, nb, [](double& dst, auto v) -> void {
+        dst = v[0] + 2.0 * v[1] + 3.0 * v[2] + 4.0 * v[3] + 5.0 * v[4];
+      });
+      const auto sub_r = out_sub.extent(0);
+      const auto sub_c = out_sub.extent(1);
+      for (std::size_t i = 0; i < sub_r; ++i) {
+        for (std::size_t j = 0; j < sub_c; ++j) {
+          bool admitted   = true;
+          double expected = 0.0;
+          for (std::size_t p = 0; p < 5; ++p) {
+            const auto rr = static_cast<std::ptrdiff_t>(i) + nb[p][0];
+            const auto cc = static_cast<std::ptrdiff_t>(j) + nb[p][1];
+            if (rr < 0 || cc < 0 || rr >= static_cast<std::ptrdiff_t>(sub_r)
+                || cc >= static_cast<std::ptrdiff_t>(sub_c)) {
+              admitted = false;
+              break;
+            }
+            expected
+              += static_cast<double>(p + 1) * in_sub[static_cast<std::size_t>(rr), static_cast<std::size_t>(cc)];
+          }
+          EXPECT_DOUBLE_EQ((out_sub[i, j]), admitted ? expected : -11.0);
+        }
+      }
+      // Untouched halo border outside submdspan
+      for (std::size_t j = 0; j < cols; ++j) {
+        EXPECT_DOUBLE_EQ((out[0, j]), -11.0);
+        EXPECT_DOUBLE_EQ((out[rows - 1, j]), -11.0);
+      }
+    };
+
+    run_and_verify(star_2d);
+    run_and_verify(dyn_asym_2d);
+  };
+
+  check_2d_halo_trim.template operator()<layout_tiled::layout_rtr<4, 8>>(16, 24);
+  check_2d_halo_trim.template operator()<layout_tiled::layout_ltl<4, 8>>(16, 24);
+  check_2d_halo_trim.template operator()<layout_tiled::layout_rtl<4, 8>>(16, 24);
+  check_2d_halo_trim.template operator()<layout_tiled::layout_ltr<4, 8>>(16, 24);
+
+  // 3D halo-trimmed interior on layout_rtr<4, 4, 4> and layout_rtl<2, 4, 1>
+  constexpr auto star_3d  = iai::neighborhood<0, 1, 2>(iai::offsets<
+                                                       iai::offset<-1, 0, 0>,
+                                                       iai::offset<0, -1, 0>,
+                                                       iai::offset<0, 0, -1>,
+                                                       iai::offset<0, 0, 0>,
+                                                       iai::offset<0, 0, 1>,
+                                                       iai::offset<0, 1, 0>,
+                                                       iai::offset<1, 0, 0>>);
+  auto check_3d_halo_trim = [&]<class Layout3D>(std::size_t n) -> void {
+    using ext3 = std::dextents<std::size_t, 3>;
+    const typename Layout3D::template mapping<ext3> m(ext3(n, n, n));
+    std::vector<double> in_buf(m.required_span_size()), out_buf(m.required_span_size(), -5.0);
+    const std::mdspan<double, ext3, Layout3D> in(in_buf.data(), m), out(out_buf.data(), m);
+    for (std::size_t i = 0; i < n; ++i) {
+      for (std::size_t j = 0; j < n; ++j) {
+        for (std::size_t k = 0; k < n; ++k) {
+          in[i, j, k] = static_cast<double>(i * 100 + j * 11 + k + 1);
+        }
+      }
+    }
+    const auto in_sub = std::submdspan(
+      in,
+      std::pair<std::size_t, std::size_t>{1, n - 1},
+      std::pair<std::size_t, std::size_t>{1, n - 1},
+      std::pair<std::size_t, std::size_t>{1, n - 1}
+    );
+    const auto out_sub = std::submdspan(
+      out,
+      std::pair<std::size_t, std::size_t>{1, n - 1},
+      std::pair<std::size_t, std::size_t>{1, n - 1},
+      std::pair<std::size_t, std::size_t>{1, n - 1}
+    );
+    EXPECT_EQ(
+      iai::detail::inspect_stencil_tiled_strided_path(out_sub, in_sub),
+      iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
+    );
+    iai::stencil<0, 1, 2>(out_sub, in_sub, star_3d, [](double& dst, auto v) -> void {
+      dst = v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6];
+    });
+    const auto sub_n = n - 2;
+    for (std::size_t i = 0; i < sub_n; ++i) {
+      for (std::size_t j = 0; j < sub_n; ++j) {
+        for (std::size_t k = 0; k < sub_n; ++k) {
+          if (i == 0 || i + 1 == sub_n || j == 0 || j + 1 == sub_n || k == 0 || k + 1 == sub_n) {
+            EXPECT_DOUBLE_EQ((out_sub[i, j, k]), -5.0);
+          } else {
+            const double expected = in_sub[i - 1, j, k] + in_sub[i, j - 1, k] + in_sub[i, j, k - 1] + in_sub[i, j, k]
+                                    + in_sub[i, j, k + 1] + in_sub[i, j + 1, k] + in_sub[i + 1, j, k];
+            EXPECT_DOUBLE_EQ((out_sub[i, j, k]), expected);
+          }
+        }
+      }
+    }
+  };
+  check_3d_halo_trim.template operator()<layout_tiled::layout_rtr<4, 4, 4>>(12);
+  check_3d_halo_trim.template operator()<layout_tiled::layout_rtl<2, 4, 1>>(12);
+
+  // Mixed: affine layout_right + unaligned layout_tiled_strided, plus mismatched-phase fallback
+  {
+    using ext2 = std::dextents<std::size_t, 2>;
+    const layout_tiled::layout_rtr<4, 4>::mapping<ext2> m(ext2(16, 16));
+    std::vector<double> in_buf(m.required_span_size()), out_buf(m.required_span_size(), -2.0);
+    const std::mdspan<double, ext2, layout_tiled::layout_rtr<4, 4>> in(in_buf.data(), m), out(out_buf.data(), m);
+    for (std::size_t i = 0; i < 16; ++i) {
+      for (std::size_t j = 0; j < 16; ++j) {
+        in[i, j] = static_cast<double>(i * 19 + j + 1);
+      }
+    }
+    const auto in_sub
+      = std::submdspan(in, std::pair<std::size_t, std::size_t>{1, 14}, std::pair<std::size_t, std::size_t>{2, 15});
+    std::vector<double> dense_buf(13UL * 13UL, -2.0);
+    const std::mdspan<double, ext2> dense(dense_buf.data(), 13, 13);
+    EXPECT_EQ(
+      iai::detail::inspect_stencil_tiled_strided_path(dense, in_sub),
+      iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
+    );
+    iai::stencil<0, 1>(dense, in_sub, star_2d, [](double& dst, auto v) -> void {
+      dst = v[0] + v[1] + v[2] + v[3] + v[4];
+    });
+    for (std::size_t i = 1; i < 12; ++i) {
+      for (std::size_t j = 1; j < 12; ++j) {
+        const double expected
+          = in_sub[i - 1, j] + in_sub[i, j - 1] + in_sub[i, j] + in_sub[i, j + 1] + in_sub[i + 1, j];
+        EXPECT_DOUBLE_EQ((dense[i, j]), expected);
+      }
+    }
+
+    // Mismatched phases: output at {2, 15} vs input at {1, 14} -> reference_fallback
+    const auto out_shifted
+      = std::submdspan(out, std::pair<std::size_t, std::size_t>{2, 15}, std::pair<std::size_t, std::size_t>{1, 14});
+    EXPECT_EQ(
+      iai::detail::inspect_stencil_tiled_strided_path(out_shifted, in_sub),
+      iai::detail::stencil_tiled_strided_path::reference_fallback
+    );
+    iai::stencil<0, 1>(out_shifted, in_sub, star_2d, [](double& dst, auto v) -> void {
+      dst = v[0] + v[1] + v[2] + v[3] + v[4];
+    });
+    for (std::size_t i = 1; i < 12; ++i) {
+      for (std::size_t j = 1; j < 12; ++j) {
+        const double expected
+          = in_sub[i - 1, j] + in_sub[i, j - 1] + in_sub[i, j] + in_sub[i, j + 1] + in_sub[i + 1, j];
+        EXPECT_DOUBLE_EQ((out_shifted[i, j]), expected);
+      }
+    }
+  }
 }
 
 } // namespace

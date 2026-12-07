@@ -2,6 +2,7 @@
 #ifndef INCLUDED_IAI_DETAIL_NATIVE_TILED_EXECUTION_POLICY
 #define INCLUDED_IAI_DETAIL_NATIVE_TILED_EXECUTION_POLICY
 
+#include <climits>
 #include <cstddef>
 
 namespace iai::detail {
@@ -41,13 +42,30 @@ struct host_native_tiled_schedule_policy {
   static constexpr std::size_t MIN_OUTPUT_WORK_ITEMS           = 4;
 };
 
-// Stencil width is independent of the reduction resource policy. This hint
-// should match the compiler's vector-width preference; it does not guarantee
-// vectorization or available registers.
+// Stencil width is independent of the reduction resource policy. Detected at
+// compile time from target SIMD ISA flags so vector-folded microtile execution
+// matches the target register width (AVX-512 -> 64B, SVE -> SVE_BITS/8,
+// AVX/AVX2 -> 32B, NEON/SSE2 -> 16B).
 struct host_stencil_vector_policy {
-  static constexpr std::size_t VECTOR_BYTES = host_native_tiled_schedule_policy::VECTOR_BYTES;
-  static constexpr std::size_t VECTOR_REGISTER_COUNT_HINT
-    = host_native_tiled_schedule_policy::VECTOR_REGISTER_COUNT_HINT;
+#if defined(__AVX512F__)
+  static constexpr std::size_t VECTOR_BYTES = 64;
+#elif defined(__ARM_FEATURE_SVE_BITS) && (__ARM_FEATURE_SVE_BITS > 0)
+  // Convert vector width from bits to bytes; stencil_fragment_width divides by sizeof(T) to obtain lane count.
+  static constexpr std::size_t VECTOR_BYTES = static_cast<std::size_t>(__ARM_FEATURE_SVE_BITS) / CHAR_BIT;
+#elif defined(__AVX__)
+  static constexpr std::size_t VECTOR_BYTES = 32;
+#elif defined(__SSE2__) || defined(__aarch64__)
+  static constexpr std::size_t VECTOR_BYTES = 16;
+#else
+  static constexpr std::size_t VECTOR_BYTES = 8;
+#endif
+#if defined(__AVX512F__) || defined(__AVX512VL__) || defined(__aarch64__)
+  static constexpr std::size_t VECTOR_REGISTER_COUNT_HINT = 32;
+#elif defined(__x86_64__)
+  static constexpr std::size_t VECTOR_REGISTER_COUNT_HINT = 16;
+#else
+  static constexpr std::size_t VECTOR_REGISTER_COUNT_HINT = 8;
+#endif
 };
 
 template <class Input, class Output = Input, class Policy = host_stencil_vector_policy>
