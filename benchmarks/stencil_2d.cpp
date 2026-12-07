@@ -205,11 +205,108 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   }
 }
 
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+template <size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
+  requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
+auto submdspan_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
+  static_assert(std::is_same_v<typename MdSpanIn::layout_type, layout_tiled::layout_rtr<TM, TN>>);
+  static_assert(std::is_same_v<typename MdSpanOut::layout_type, layout_tiled::layout_rtr<TM, TN>>);
+  assert(in.extent(0) == out.extent(0));
+  assert(in.extent(1) == out.extent(1));
+  assert(D != 0);
+
+  const size_t M = out.extent(0);
+  const size_t N = out.extent(1);
+
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp parallel for collapse(2) schedule(static)
+#endif
+  for (size_t x = 0; x < M; x += TM) {
+    for (size_t y = 0; y < N; y += TN) {
+      const size_t tx = std::min(TM, M - x);
+      const size_t ty = std::min(TN, N - y);
+
+      const size_t gi_begin = std::max(x, D);
+      const size_t gi_end   = std::min(x + tx, M - D);
+      const size_t gj_begin = std::max(y, D);
+      const size_t gj_end   = std::min(y + ty, N - D);
+      if (gi_begin >= gi_end || gj_begin >= gj_end) {
+        continue;
+      }
+
+      const size_t li_begin = gi_begin - x;
+      const size_t li_end   = gi_end - x;
+      const size_t lj_begin = gj_begin - y;
+      const size_t lj_end   = gj_end - y;
+
+      const auto t_in = std::submdspan(in, std::pair{x, x + tx}, std::pair{y, y + ty});
+      auto t_out      = std::submdspan(out, std::pair{x, x + tx}, std::pair{y, y + ty});
+
+      size_t fi_begin = 0;
+      size_t fi_end   = 0;
+      size_t fj_begin = 0;
+      size_t fj_end   = 0;
+      if (tx > D && ty > D) {
+        fi_begin = std::max(li_begin, D);
+        fi_end   = std::min(li_end, tx - D);
+        fj_begin = std::max(lj_begin, D);
+        fj_end   = std::min(lj_end, ty - D);
+      }
+
+      for (size_t i = fi_begin; i < fi_end; ++i) {
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+        for (size_t j = fj_begin; j < fj_end; ++j) {
+          t_out[i, j] = t_in[i - D, j] + t_in[i, j - D] + t_in[i, j] + t_in[i, j + D] + t_in[i + D, j];
+        }
+      }
+
+      const auto slow_point = [&](size_t i, size_t j) -> void {
+        const size_t gi = x + i;
+        const size_t gj = y + j;
+        out[gi, gj]     = in[gi - D, gj] + in[gi, gj - D] + in[gi, gj] + in[gi, gj + D] + in[gi + D, gj];
+      };
+
+      if (fi_begin >= fi_end || fj_begin >= fj_end) {
+        for (size_t i = li_begin; i < li_end; ++i) {
+          for (size_t j = lj_begin; j < lj_end; ++j) {
+            slow_point(i, j);
+          }
+        }
+        continue;
+      }
+
+      for (size_t i = li_begin; i < std::min(li_end, fi_begin); ++i) {
+        for (size_t j = lj_begin; j < lj_end; ++j) {
+          slow_point(i, j);
+        }
+      }
+      for (size_t i = std::max(li_begin, fi_end); i < li_end; ++i) {
+        for (size_t j = lj_begin; j < lj_end; ++j) {
+          slow_point(i, j);
+        }
+      }
+      for (size_t i = std::max(li_begin, fi_begin); i < std::min(li_end, fi_end); ++i) {
+        for (size_t j = lj_begin; j < std::min(lj_end, fj_begin); ++j) {
+          slow_point(i, j);
+        }
+        for (size_t j = std::max(lj_begin, fj_end); j < lj_end; ++j) {
+          slow_point(i, j);
+        }
+      }
+    }
+  }
+}
+#endif
+
 template <class MdSpanIn, class MdSpanOut>
 auto iai_stencil(MdSpanIn in, MdSpanOut out, size_t D) -> void {
-  constexpr size_t I = 0;
-  constexpr size_t J = 1;
-  const auto update  = [](auto& result, auto points) -> void {
+  enum Axes : size_t {
+    I,
+    J
+  };
+  const auto update = [](auto& result, auto points) -> void {
     auto [north, west, center, east, south] = points;
     result                                  = north + west + center + east + south;
   };
@@ -226,7 +323,7 @@ auto iai_stencil(MdSpanIn in, MdSpanOut out, size_t D) -> void {
 }
 
 auto run_bench(const Config& cfg) -> int {
-  constexpr std::array<std::string_view, 10> labels{
+  constexpr std::array<std::string_view, 14> labels{
     "N-R",
     "LB-R-L1",
     "LB-R-L2",
@@ -234,9 +331,13 @@ auto run_bench(const Config& cfg) -> int {
     "N-RTR-L2",
     "LB-RTR-L1",
     "LB-RTR-L2",
+    "SUB-RTR-L1",
+    "SUB-RTR-L2",
     "IAI-R",
     "IAI-RTR-L1",
-    "IAI-RTR-L2"
+    "IAI-RTR-L2",
+    "IAI-SUBA-RTR-L2",
+    "IAI-SUBU-RTR-L2"
   };
   if (cfg.implementation_ != "all" && std::ranges::find(labels, cfg.implementation_) == labels.end()) {
     fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
@@ -275,6 +376,27 @@ auto run_bench(const Config& cfg) -> int {
   benchmark_utils::fill_zeroes(mlrtr_l1_out);
   benchmark_utils::fill_zeroes(mlrtr_l2_out);
 
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  const size_t n_pad  = static_cast<size_t>(cfg.n_) + TILE_L2;
+  auto pad_l2_in_mem  = MemorySlice<Type>(n_pad * n_pad);
+  auto pad_l2_out_mem = MemorySlice<Type>(n_pad * n_pad);
+  auto pad_l2_in
+    = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(pad_l2_in_mem.get(), n_pad, n_pad);
+  auto pad_l2_out
+    = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(pad_l2_out_mem.get(), n_pad, n_pad);
+  benchmark_utils::fill_zeroes(pad_l2_in);
+  benchmark_utils::fill_zeroes(pad_l2_out);
+  auto sub_l2_in
+    = std::submdspan(mlrtr_l2_in, std::pair<size_t, size_t>{0, cfg.n_}, std::pair<size_t, size_t>{0, cfg.n_});
+  auto sub_l2_out
+    = std::submdspan(mlrtr_l2_out, std::pair<size_t, size_t>{0, cfg.n_}, std::pair<size_t, size_t>{0, cfg.n_});
+  auto sub_unaligned_in
+    = std::submdspan(pad_l2_in, std::pair<size_t, size_t>{1, cfg.n_ + 1}, std::pair<size_t, size_t>{1, cfg.n_ + 1});
+  auto sub_unaligned_out
+    = std::submdspan(pad_l2_out, std::pair<size_t, size_t>{1, cfg.n_ + 1}, std::pair<size_t, size_t>{1, cfg.n_ + 1});
+  benchmark_utils::fill_2d_copy(sub_unaligned_in, mlr_in);
+#endif
+
 #if defined(IAI_BENCH_ENABLE_CHECKS)
   constexpr Type sentinel = -987654.5;
   auto reference_storage  = MemorySlice<Type>(cfg.n_ * cfg.n_);
@@ -286,7 +408,11 @@ auto run_bench(const Config& cfg) -> int {
     if (cfg.implementation_ != "all" && cfg.implementation_ != label) {
       return;
     }
-    std::fill_n(output.data_handle(), output.size(), sentinel);
+    for (size_t i = 0; i < cfg.n_; ++i) {
+      for (size_t j = 0; j < cfg.n_; ++j) {
+        output[i, j] = sentinel;
+      }
+    }
     operation();
     for (size_t i = 0; i < cfg.n_; ++i) {
       for (size_t j = 0; j < cfg.n_; ++j) {
@@ -325,9 +451,23 @@ auto run_bench(const Config& cfg) -> int {
   run_case("LB-RTR-L2", mlrtr_l2_out, [&]() -> void {
     loop_blocked_tiled<TILE_L2, TILE_L2>(mlrtr_l2_in, mlrtr_l2_out, cfg.d_);
   });
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  run_case("SUB-RTR-L1", mlrtr_l1_out, [&]() -> void {
+    submdspan_tiled<TILE_L1, TILE_L1>(mlrtr_l1_in, mlrtr_l1_out, cfg.d_);
+  });
+  run_case("SUB-RTR-L2", mlrtr_l2_out, [&]() -> void {
+    submdspan_tiled<TILE_L2, TILE_L2>(mlrtr_l2_in, mlrtr_l2_out, cfg.d_);
+  });
+#endif
   run_case("IAI-R", mlr_out, [&]() -> void { iai_stencil(mlr_in, mlr_out, cfg.d_); });
   run_case("IAI-RTR-L1", mlrtr_l1_out, [&]() -> void { iai_stencil(mlrtr_l1_in, mlrtr_l1_out, cfg.d_); });
   run_case("IAI-RTR-L2", mlrtr_l2_out, [&]() -> void { iai_stencil(mlrtr_l2_in, mlrtr_l2_out, cfg.d_); });
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  run_case("IAI-SUBA-RTR-L2", sub_l2_out, [&]() -> void { iai_stencil(sub_l2_in, sub_l2_out, cfg.d_); });
+  run_case("IAI-SUBU-RTR-L2", sub_unaligned_out, [&]() -> void {
+    iai_stencil(sub_unaligned_in, sub_unaligned_out, cfg.d_);
+  });
+#endif
 
 #if defined(IAI_BENCH_ENABLE_CHECKS)
   return result;
@@ -361,7 +501,8 @@ auto main(int argc, char* argv[]) -> int {
                         "  -o, --output <FILENAME>       Append CSV to file\n"
                         "  -h, --help                    Show this help\n\n"
                         "Variants: N-R, LB-R-L1, LB-R-L2, N-RTR-L1, N-RTR-L2,\n"
-                        "          LB-RTR-L1, LB-RTR-L2, IAI-R, IAI-RTR-L1, IAI-RTR-L2\n";
+                        "          LB-RTR-L1, LB-RTR-L2, SUB-RTR-L1, SUB-RTR-L2,\n"
+                        "          IAI-R, IAI-RTR-L1, IAI-RTR-L2, IAI-SUBA-RTR-L2, IAI-SUBU-RTR-L2\n";
   static constexpr std::array<option, 6> long_options{{
     {.name = "size", .has_arg = required_argument, .flag = nullptr, .val = 'n'},
     {.name = "delta", .has_arg = required_argument, .flag = nullptr, .val = 'd'},

@@ -18,12 +18,10 @@
 #include <iostream>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
 #include <fmt/core.h>
-#include <iai/detail/native_tiled_reduce_policy.hpp>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_rtl.hpp>
@@ -141,36 +139,57 @@ auto data_tiled_gemv(const Matrix A, const Vector x, Output y) -> void {
   }
 }
 
-template <
-  iai::detail::native_tiled_reduction_override Override = iai::detail::native_tiled_reduction_override::automatic,
-  class Matrix,
-  class Vector,
-  class Output>
-auto layout_aware_reduce(const Matrix A, const Vector x, Output y) -> void {
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+template <class Matrix, class Vector, class Output>
+auto submdspan_tiled_gemv(const Matrix A, const Vector x, Output y) -> void {
   assert(A.extent(1) == x.extent(0));
   assert(A.extent(0) == y.extent(0));
 
-  constexpr size_t I = 0;
-  constexpr size_t J = 1;
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (size_t tile_i = 0; tile_i < y.extent(0); tile_i += TILE_I) {
+    auto y_tile = std::submdspan(y, std::pair{tile_i, tile_i + TILE_I});
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+    for (size_t i = 0; i < TILE_I; ++i) {
+      y_tile[i] = 0.0;
+    }
+    for (size_t tile_k = 0; tile_k < x.extent(0); tile_k += TILE_K) {
+      const auto A_tile = std::submdspan(A, std::pair{tile_i, tile_i + TILE_I}, std::pair{tile_k, tile_k + TILE_K});
+      const auto x_tile = std::submdspan(x, std::pair{tile_k, tile_k + TILE_K});
+      for (size_t k = 0; k < TILE_K; ++k) {
+        const Type xk = x_tile[k];
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+        for (size_t i = 0; i < TILE_I; ++i) {
+          y_tile[i] += A_tile[i, k] * xk;
+        }
+      }
+    }
+  }
+}
+#endif
+
+template <class Matrix, class Vector, class Output>
+auto iai_md_reduce(const Matrix A, const Vector x, Output y) -> void {
+  assert(A.extent(1) == x.extent(0));
+  assert(A.extent(0) == y.extent(0));
+
+  enum Axes : size_t {
+    I,
+    J
+  };
 
   auto Av = iai::in<I, J>(A);
   auto xv = iai::in<J>(x);
   auto yv = iai::out<I>(y, 0.0);
 
-  if constexpr (Override == iai::detail::native_tiled_reduction_override::automatic) {
-    iai::md_reduce<J>(yv, Av, xv, [](auto& result, auto lhs_value, auto rhs_value) -> void {
-      result += lhs_value * rhs_value;
-    });
-  } else {
-    auto updater = [](auto& result, auto lhs_value, auto rhs_value) -> void {
-      result += lhs_value * rhs_value;
-    };
-    auto arguments = std::forward_as_tuple(yv, Av, xv, updater);
-    iai::detail::dispatch_native_tiled_reduce<iai::detail::axis_list<J>, Override>(
-      arguments,
-      std::index_sequence<0, 1>{}
-    );
-  }
+  iai::md_reduce<J>(yv, Av, xv, [](auto& result, auto lhs_value, auto rhs_value) -> void {
+    result += lhs_value * rhs_value;
+  });
 }
 
 #if defined(IAI_BENCH_ENABLE_BLAS)
@@ -239,17 +258,14 @@ auto run_bench(const Config& cfg) -> int {
   failed = failed || (0 != benchmark_utils::check(reference, benchmark_utils::l2_norm(mty), "LB-RTL", big_o));
   benchmark_utils::fill_zeroes(mty);
 
-  layout_aware_reduce(mtA, mtx, mty);
-  failed = failed || (0 != benchmark_utils::check(reference, benchmark_utils::l2_norm(mty), "IAI-AUTO-RTL", big_o));
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  submdspan_tiled_gemv(mtA, mtx, mty);
+  failed = failed || (0 != benchmark_utils::check(reference, benchmark_utils::l2_norm(mty), "SUB-RTL", big_o));
   benchmark_utils::fill_zeroes(mty);
+#endif
 
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(mtA, mtx, mty);
-  failed
-    = failed || (0 != benchmark_utils::check(reference, benchmark_utils::l2_norm(mty), "IAI-COMPLETE-RTL", big_o));
-  benchmark_utils::fill_zeroes(mty);
-
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(mtA, mtx, mty);
-  failed = failed || (0 != benchmark_utils::check(reference, benchmark_utils::l2_norm(mty), "IAI-BLOCKED-RTL", big_o));
+  iai_md_reduce(mtA, mtx, mty);
+  failed = failed || (0 != benchmark_utils::check(reference, benchmark_utils::l2_norm(mty), "IAI-RTL", big_o));
   benchmark_utils::fill_zeroes(mty);
 
 #if defined(IAI_BENCH_ENABLE_BLAS)
@@ -284,22 +300,13 @@ auto run_bench(const Config& cfg) -> int {
   if (selected("dt")) {
     benchmark.run("LB-RTL", [&]() -> void { data_tiled_gemv(mtA, mtx, mty); });
   }
-  if (selected("iai-auto") || selected("reduce")) {
-    benchmark.run("IAI-AUTO-RTL", [&]() -> void { layout_aware_reduce(mtA, mtx, mty); });
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  if (selected("sub-rtl")) {
+    benchmark.run("SUB-RTL", [&]() -> void { submdspan_tiled_gemv(mtA, mtx, mty); });
   }
-  if (selected("iai-complete")) {
-    benchmark.run("IAI-COMPLETE-RTL", [&]() -> void {
-      layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(mtA, mtx, mty);
-    });
-  }
-  if (selected("iai-blocked")) {
-    benchmark.run("IAI-BLOCKED-RTL", [&]() -> void {
-      layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-        mtA,
-        mtx,
-        mty
-      );
-    });
+#endif
+  if (selected("iai") || selected("reduce")) {
+    benchmark.run("IAI-RTL", [&]() -> void { iai_md_reduce(mtA, mtx, mty); });
   }
 #if defined(IAI_BENCH_ENABLE_BLAS)
   if (selected("blas")) {
@@ -321,8 +328,7 @@ auto main(int argc, char* argv[]) -> int {
                                 "Usage: layout_tiled.benchmarks.gemv [OPTIONS]\n\n"
                                 "Options:\n"
                                 "  -n, --size <SIZE>             Matrix size [default: 4096]\n"
-                                "  -i, --implementation <NAME>   Run one of: dt, tv, iai-auto, iai-complete, "
-                                "iai-blocked, blas\n"
+                                "  -i, --implementation <NAME>   Run one of: dt, sub-rtl, tv, iai, blas\n"
                                 "  -o, --output <FILENAME>       Output file name\n"
                                 "  -h, --help                    Show this help\n";
 
@@ -347,9 +353,8 @@ auto main(int argc, char* argv[]) -> int {
       break;
     case 'i':
       cfg.implementation_ = optarg;
-      if (cfg.implementation_ != "dt" && cfg.implementation_ != "tv" && cfg.implementation_ != "reduce"
-          && cfg.implementation_ != "iai-auto" && cfg.implementation_ != "iai-complete"
-          && cfg.implementation_ != "iai-blocked" && cfg.implementation_ != "blas") {
+      if (cfg.implementation_ != "dt" && cfg.implementation_ != "sub-rtl" && cfg.implementation_ != "tv"
+          && cfg.implementation_ != "reduce" && cfg.implementation_ != "iai" && cfg.implementation_ != "blas") {
         fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
         return 1;
       }
