@@ -710,7 +710,7 @@ TEST(basic_tiled_mapping, tile_grid_helpers_and_linear_axis_traits) {
     struct custom_tile_idx {
       int value; // NOLINT(misc-non-private-member-variables-in-classes)
       // NOLINTNEXTLINE(*-explicit-constructor)
-      constexpr operator std::uint8_t() const noexcept {
+      constexpr explicit operator std::uint8_t() const noexcept {
         return static_cast<std::uint8_t>(value);
       }
     };
