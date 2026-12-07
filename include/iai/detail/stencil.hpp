@@ -330,8 +330,10 @@ IAI_ALWAYS_INLINE void stencil_update(
 ) {
   stencil_apply<typename Output::value_type>(
     updater,
-    [&]() -> decltype(auto) { return output.at(output_offset); },
-    [&] -> auto { return std::array<typename Input::value_type, Count>{inputs.template at<P>(input_offset)...}; }
+    [&]() IAI_ALWAYS_INLINE_ATTR -> decltype(auto) { return output.at(output_offset); },
+    [&] IAI_ALWAYS_INLINE_ATTR -> auto {
+      return std::array<typename Input::value_type, Count>{inputs.template at<P>(input_offset)...};
+    }
   );
 }
 
@@ -1830,6 +1832,24 @@ IAI_ALWAYS_INLINE auto rebind_strided_tiled_view(const View& view) {
   return rebind_strided_tiled_view_impl(view, std::make_index_sequence<View::rank()>{});
 }
 
+enum class stencil_tiled_strided_path : std::uint8_t {
+  affine_strided,
+  tiled_aligned,
+  tiled_peel_body_remainder,
+  reference_fallback,
+};
+
+template <class View>
+auto stencil_view_is_contiguous_tiled(const View& view) -> bool {
+  if constexpr (recognized_layout_tiled_mdspan<View>) {
+    return true;
+  } else if constexpr (recognized_layout_tiled_strided_mdspan<View>) {
+    return view.mapping().is_contiguous_tiled();
+  } else {
+    return false;
+  }
+}
+
 template <class View>
 auto stencil_view_is_tile_aligned(const View& view) -> bool {
   if constexpr (recognized_layout_tiled_mdspan<View>) {
@@ -1841,31 +1861,84 @@ auto stencil_view_is_tile_aligned(const View& view) -> bool {
   }
 }
 
+template <class View>
+auto stencil_view_tile_phase(const View& view) -> std::array<std::size_t, View::rank()> {
+  std::array<std::size_t, View::rank()> phase{};
+  if constexpr (recognized_layout_tiled_strided_mdspan<View>) {
+    for (std::size_t d = 0; d < View::rank(); ++d) {
+      phase[d] = static_cast<std::size_t>(view.mapping().tile_offset(static_cast<typename View::rank_type>(d)));
+    }
+  }
+  return phase;
+}
+
 template <class Output, class Input>
-auto stencil_tiled_strided_aligned_with_input(const Output& output, const Input& input) -> bool {
-  if (!stencil_view_is_tile_aligned(input)) {
+auto stencil_tiled_strided_compatible_with_input(const Output& output, const Input& input) -> bool {
+  if (!stencil_view_is_contiguous_tiled(input)) {
     return false;
   }
   if constexpr (!any_recognized_layout_tiled_mdspan<Output>) {
     return true;
   } else {
-    if (!stencil_view_is_tile_aligned(output)) {
+    if (!stencil_view_is_contiguous_tiled(output)) {
       return false;
     }
     constexpr auto in_shape  = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
     constexpr auto out_shape = any_layout_tiled_mapping_traits<typename Output::mapping_type>::tile_extents;
+    const auto in_phase      = stencil_view_tile_phase(input);
+    const auto out_phase     = stencil_view_tile_phase(output);
     for (std::size_t d = 0; d < Input::rank(); ++d) {
       if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
         if (output.mapping().is_dim_strided(static_cast<typename Output::rank_type>(d))) {
           continue;
         }
       }
-      if (out_shape[d] != in_shape[d]) {
+      if (out_shape[d] != in_shape[d] || out_phase[d] != in_phase[d]) {
         return false;
       }
     }
     return true;
   }
+}
+
+template <class Output, class Input>
+[[nodiscard]] auto inspect_stencil_tiled_strided_path(const Output& output, const Input& input)
+  -> stencil_tiled_strided_path {
+  const bool out_strided = [&] -> bool {
+    if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
+      return output.mapping().is_strided();
+    } else {
+      return !recognized_layout_tiled_mdspan<Output>;
+    }
+  }();
+  const bool in_strided = [&] -> bool {
+    if constexpr (recognized_layout_tiled_strided_mdspan<Input>) {
+      return input.mapping().is_strided();
+    } else {
+      return !recognized_layout_tiled_mdspan<Input>;
+    }
+  }();
+  if (out_strided && in_strided) {
+    return stencil_tiled_strided_path::affine_strided;
+  }
+  if (!in_strided) {
+    if constexpr (any_recognized_layout_tiled_mdspan<Input>) {
+      if (stencil_tiled_strided_compatible_with_input(output, input)) {
+        const bool aligned
+          = stencil_view_is_tile_aligned(input) && (out_strided || stencil_view_is_tile_aligned(output));
+        return aligned ? stencil_tiled_strided_path::tiled_aligned
+                       : stencil_tiled_strided_path::tiled_peel_body_remainder;
+      }
+    }
+    return stencil_tiled_strided_path::reference_fallback;
+  }
+  if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
+    if (output.mapping().is_contiguous_tiled()) {
+      return output.mapping().is_tile_aligned() ? stencil_tiled_strided_path::tiled_aligned
+                                                : stencil_tiled_strided_path::tiled_peel_body_remainder;
+    }
+  }
+  return stencil_tiled_strided_path::reference_fallback;
 }
 
 template <bool Left, class Output, class Input, class Points, class Cuts, class Updater>
@@ -1968,8 +2041,9 @@ void execute_tiled_strided_stencil_host(
 ) {
   const auto& [output, input, points, updater] = operation;
   if constexpr (any_recognized_layout_tiled_mdspan<Input>) {
-    if (stencil_tiled_strided_aligned_with_input(output, input)) {
+    if (stencil_tiled_strided_compatible_with_input(output, input)) {
       constexpr auto shape        = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+      const auto phase            = stencil_view_tile_phase(input);
       const auto out_strides      = stencil_strides(output);
       const auto in_strides       = stencil_strides(input);
       const auto in_outer_strides = stencil_outer_strides(input);
@@ -1981,11 +2055,13 @@ void execute_tiled_strided_stencil_host(
           return stencil_all_cuts<Input, Points>(plan, std::make_index_sequence<Points::rank>{});
         }
       }();
-      std::array<std::size_t, Points::rank> tile_first{}, tile_counts{};
+      std::array<std::size_t, Points::rank> v_begin{}, v_end{}, tile_first{}, tile_counts{};
       std::size_t total_tiles = 1;
       for (std::size_t d = 0; d < Points::rank; ++d) {
-        tile_first[d]  = interior.begin[d] / shape[d];
-        tile_counts[d] = (interior.end[d] - 1) / shape[d] - tile_first[d] + 1;
+        v_begin[d]     = phase[d] + interior.begin[d];
+        v_end[d]       = phase[d] + interior.end[d];
+        tile_first[d]  = v_begin[d] / shape[d];
+        tile_counts[d] = (v_end[d] - 1) / shape[d] - tile_first[d] + 1;
         total_tiles *= tile_counts[d];
       }
       stencil_distribute(total_tiles, [&](std::size_t item) -> void {
@@ -1996,13 +2072,13 @@ void execute_tiled_strided_stencil_host(
           const auto d       = Left ? position : Points::rank - 1 - position;
           const auto tile_id = tile_first[d] + residue % tile_counts[d];
           residue /= tile_counts[d];
-          const auto tile_lo = tile_id * shape[d];
-          const auto tile_hi = tile_lo + shape[d];
-          const auto lo      = std::max(interior.begin[d], tile_lo);
-          const auto hi      = std::min(interior.end[d], tile_hi);
-          local.begin[d]     = lo - tile_lo;
-          local.end[d]       = hi - tile_lo;
-          u_begin[d]         = lo;
+          const auto v_tile_lo = tile_id * shape[d];
+          const auto v_tile_hi = v_tile_lo + shape[d];
+          const auto v_lo      = std::max(v_begin[d], v_tile_lo);
+          const auto v_hi      = std::min(v_end[d], v_tile_hi);
+          local.begin[d]       = v_lo - v_tile_lo;
+          local.end[d]         = v_hi - v_tile_lo;
+          u_begin[d]           = v_lo - phase[d];
         }
         execute_tiled_strided_stencil_piece<
           Left>(output, input, points, u_begin, local, out_strides, in_strides, in_outer_strides, cuts, updater);
@@ -2010,13 +2086,16 @@ void execute_tiled_strided_stencil_host(
       return;
     }
   } else if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
-    if (output.mapping().is_tile_aligned()) {
+    if (output.mapping().is_contiguous_tiled()) {
       constexpr auto shape = layout_tiled_strided_mapping_traits<typename Output::mapping_type>::tile_extents;
-      std::array<std::size_t, Points::rank> tile_first{}, tile_counts{};
+      const auto phase     = stencil_view_tile_phase(output);
+      std::array<std::size_t, Points::rank> v_begin{}, v_end{}, tile_first{}, tile_counts{};
       std::size_t total_tiles = 1;
       for (std::size_t d = 0; d < Points::rank; ++d) {
-        tile_first[d]  = interior.begin[d] / shape[d];
-        tile_counts[d] = (interior.end[d] - 1) / shape[d] - tile_first[d] + 1;
+        v_begin[d]     = phase[d] + interior.begin[d];
+        v_end[d]       = phase[d] + interior.end[d];
+        tile_first[d]  = v_begin[d] / shape[d];
+        tile_counts[d] = (v_end[d] - 1) / shape[d] - tile_first[d] + 1;
         total_tiles *= tile_counts[d];
       }
       stencil_distribute(total_tiles, [&](std::size_t item) -> void {
@@ -2026,10 +2105,12 @@ void execute_tiled_strided_stencil_host(
           const auto d       = Left ? position : Points::rank - 1 - position;
           const auto tile_id = tile_first[d] + residue % tile_counts[d];
           residue /= tile_counts[d];
-          const auto tile_lo = tile_id * shape[d];
-          const auto tile_hi = tile_lo + shape[d];
-          box.begin[d]       = std::max(interior.begin[d], tile_lo);
-          box.end[d]         = std::min(interior.end[d], tile_hi);
+          const auto v_tile_lo = tile_id * shape[d];
+          const auto v_tile_hi = v_tile_lo + shape[d];
+          const auto v_lo      = std::max(v_begin[d], v_tile_lo);
+          const auto v_hi      = std::min(v_end[d], v_tile_hi);
+          box.begin[d]         = v_lo - phase[d];
+          box.end[d]           = v_hi - phase[d];
         }
         execute_stencil_region<Left>(output, input, points, box, updater);
       });

@@ -24,6 +24,7 @@
 
 #include "layout_tiled_mapping.hpp"
 #include "md_reduce.hpp"
+#include "native_tiled_execution_policy.hpp"
 #include "native_tiled_reduce.hpp"
 
 namespace iai::detail {
@@ -78,6 +79,7 @@ consteval auto valid_strided_tiled_reduce_call() -> bool {
 enum class strided_tiled_reduce_path : std::uint8_t {
   affine_strided,
   tiled_aligned,
+  tiled_peel_body_remainder,
   direct_fallback,
 };
 
@@ -86,6 +88,7 @@ struct strided_tiled_reduce_plan {
   strided_tiled_reduce_path path = strided_tiled_reduce_path::direct_fallback;
   std::array<std::size_t, ProblemRank> extents{};
   std::array<std::size_t, ProblemRank> tile_extents{};
+  std::array<std::size_t, ProblemRank> phases{};
 };
 
 template <class View>
@@ -225,22 +228,24 @@ template <class ReductionAxes, class Output, class InputTuple>
     const auto& view = binding.view();
     for (std::size_t d = 0; d < Binding::axes_type::size; ++d) {
       const std::size_t axis = Binding::axes_type::values[d];
-      if (view_dim_is_strided(view, d)) {
-        continue;
-      }
-      if (!view_dim_is_contiguous_tiled(view, d) || view_dim_tile_phase(view, d) != 0) {
+      if (!view_dim_is_contiguous_tiled(view, d)) {
         compatible = false;
         return;
       }
+      if (view_dim_is_strided(view, d)) {
+        continue;
+      }
       const std::size_t t = view_dim_tile_extent(view, d);
-      if (t == 0 || (plan.extents[axis] % t) != 0) {
+      const std::size_t p = view_dim_tile_phase(view, d);
+      if (t == 0) {
         compatible = false;
         return;
       }
       if (!axis_has_tile[axis]) {
         axis_has_tile[axis]     = true;
         plan.tile_extents[axis] = t;
-      } else if (plan.tile_extents[axis] != t) {
+        plan.phases[axis]       = p;
+      } else if (plan.tile_extents[axis] != t || plan.phases[axis] != p) {
         compatible = false;
         return;
       }
@@ -255,12 +260,17 @@ template <class ReductionAxes, class Output, class InputTuple>
     return plan;
   }
 
+  bool all_aligned = true;
   for (std::size_t axis = 0; axis < rank; ++axis) {
     if (!axis_has_tile[axis]) {
       plan.tile_extents[axis] = std::max(std::size_t{1}, std::min(plan.extents[axis], std::size_t{32}));
+      plan.phases[axis]       = 0;
+    } else if (plan.phases[axis] != 0 || (plan.extents[axis] % plan.tile_extents[axis]) != 0) {
+      all_aligned = false;
     }
   }
-  plan.path = strided_tiled_reduce_path::tiled_aligned;
+  plan.path
+    = all_aligned ? strided_tiled_reduce_path::tiled_aligned : strided_tiled_reduce_path::tiled_peel_body_remainder;
   return plan;
 }
 
@@ -697,6 +707,468 @@ void host_affine_strided_reduce(
   }
 }
 
+template <class InputTuple, std::size_t... Is>
+consteval auto all_strided_fragment_inputs(std::index_sequence<Is...>) -> bool {
+  return (
+    (std::is_arithmetic_v<typename std::tuple_element_t<Is, InputTuple>::value_type>
+     && std::same_as<
+       typename std::tuple_element_t<Is, InputTuple>::view_type::accessor_type,
+       std::default_accessor<typename std::tuple_element_t<Is, InputTuple>::view_type::element_type>>)
+    && ...
+  );
+}
+
+template <class Output, class InputTuple>
+consteval auto strided_fragment_types_eligible() -> bool {
+  return std::is_arithmetic_v<typename Output::value_type>
+         && std::same_as<
+           typename Output::view_type::accessor_type,
+           std::default_accessor<typename Output::view_type::element_type>>
+         && all_strided_fragment_inputs<InputTuple>(std::make_index_sequence<std::tuple_size_v<InputTuple>>{});
+}
+
+template <class Output, class Policy = host_native_tiled_schedule_policy>
+struct strided_fragment_shape {
+  using policy                      = native_fragment_policy<Policy>;
+  static constexpr std::size_t rows = Output::axes_type::size > 1 ? policy::FRAGMENT_ROWS : 1;
+  static constexpr std::size_t lanes
+    = std::max<std::size_t>(1, policy::VECTOR_BYTES / sizeof(typename Output::value_type));
+  static constexpr std::size_t columns = policy::FRAGMENT_VECTORS * lanes;
+};
+
+template <class Function, std::size_t... Indexes>
+IAI_ALWAYS_INLINE auto strided_static_for_impl(Function& function, std::index_sequence<Indexes...>) -> void {
+  (function.template operator()<Indexes>(), ...);
+}
+
+template <std::size_t Count, class Function>
+// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
+IAI_ALWAYS_INLINE auto strided_static_for(Function&& function) -> void {
+  strided_static_for_impl(function, std::make_index_sequence<Count>{});
+}
+
+template <std::size_t SimdAxis, class InputTuple, std::size_t ProblemRank, std::size_t... Is>
+[[nodiscard]] auto strided_inputs_compatible_with_simd_axis(
+  const std::array<std::array<std::size_t, ProblemRank>, sizeof...(Is)>& in_strides,
+  std::index_sequence<Is...>
+) noexcept -> bool {
+  return (
+    (dimension_for_axis<std::tuple_element_t<Is, InputTuple>>(SimdAxis)
+       == std::tuple_element_t<Is, InputTuple>::axes_type::size
+     || in_strides[Is][SimdAxis] == 1)
+    && ...
+  );
+}
+
+template <
+  std::size_t RedDepth,
+  std::size_t Rows,
+  std::size_t Columns,
+  std::size_t SimdAxis,
+  std::size_t RowAxis,
+  class ReductionAxes,
+  std::size_t ProblemRank,
+  class Value,
+  class InputTuple,
+  class InPtrTuple,
+  class Updater,
+  std::size_t... Is>
+IAI_ALWAYS_INLINE auto strided_fragment_reduce_elements(
+  std::array<std::array<Value, Columns>, Rows>& fragment,
+  const InPtrTuple& in_ptrs,
+  const std::array<std::array<std::size_t, ProblemRank>, sizeof...(Is)>& in_strides,
+  const std::array<std::size_t, ProblemRank>& red_len,
+  Updater& updater,
+  std::index_sequence<Is...>
+) -> void {
+  constexpr std::size_t red_axis = ReductionAxes::values[RedDepth];
+  const std::size_t len          = red_len[red_axis];
+  if constexpr (RedDepth + 1 == ReductionAxes::size) {
+    const std::array<std::size_t, sizeof...(Is)> red_step{in_strides[Is][red_axis]...};
+    const std::array<std::size_t, sizeof...(Is)> row_step{
+      (dimension_for_axis<std::tuple_element_t<Is, InputTuple>>(RowAxis)
+           < std::tuple_element_t<Is, InputTuple>::axes_type::size
+         ? in_strides[Is][RowAxis]
+         : std::size_t{0})...
+    };
+    const auto update_step = [&](const std::size_t r) IAI_ALWAYS_INLINE_ATTR -> void {
+      const auto step_ptrs = std::tuple{(std::get<Is>(in_ptrs) + r * red_step[Is])...};
+      strided_static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> void {
+        const auto row_ptrs = std::tuple{
+          (dimension_for_axis<std::tuple_element_t<Is, InputTuple>>(RowAxis)
+               < std::tuple_element_t<Is, InputTuple>::axes_type::size
+             ? std::get<Is>(step_ptrs) + Row * row_step[Is]
+             : std::get<Is>(step_ptrs))...
+        };
+        strided_static_for<Columns>([&]<std::size_t Col>() IAI_ALWAYS_INLINE_ATTR -> void {
+          std::invoke(
+            updater,
+            fragment[Row][Col],
+            std::as_const(
+              std::get<Is>(
+                row_ptrs
+              )[dimension_for_axis<std::tuple_element_t<Is, InputTuple>>(SimdAxis)
+                    < std::tuple_element_t<Is, InputTuple>::axes_type::size
+                  ? Col
+                  : std::size_t{0}]
+            )...
+          );
+        });
+      });
+    };
+    std::size_t r = 0;
+    for (; r + 2 <= len; r += 2) {
+      update_step(r);
+      update_step(r + 1);
+    }
+    if (r < len) {
+      update_step(r);
+    }
+  } else {
+    for (std::size_t r = 0; r < len; ++r) {
+      const auto next_ptrs = std::tuple{(std::get<Is>(in_ptrs) + r * in_strides[Is][red_axis])...};
+      strided_fragment_reduce_elements<
+        RedDepth + 1,
+        Rows,
+        Columns,
+        SimdAxis,
+        RowAxis,
+        ReductionAxes,
+        ProblemRank,
+        Value,
+        InputTuple>(fragment, next_ptrs, in_strides, red_len, updater, std::index_sequence<Is...>{});
+    }
+  }
+}
+
+template <
+  std::size_t RedDepth,
+  std::size_t Rows,
+  std::size_t Columns,
+  std::size_t SimdAxis,
+  std::size_t RowAxis,
+  class ReductionAxes,
+  std::size_t ProblemRank,
+  class Value,
+  class InputTuple,
+  class Updater,
+  std::size_t... Is>
+IAI_ALWAYS_INLINE auto strided_fragment_reduce_tiles(
+  std::array<std::array<Value, Columns>, Rows>& fragment,
+  const InputTuple& inputs,
+  const std::array<std::array<std::size_t, ProblemRank>, sizeof...(Is)>& in_strides,
+  const std::array<std::size_t, ProblemRank>& tile_counts,
+  const strided_tiled_reduce_plan<ProblemRank>& plan,
+  std::array<std::size_t, ProblemRank>& red_begin,
+  std::array<std::size_t, ProblemRank>& red_len,
+  const std::size_t row_begin,
+  const std::size_t col_begin,
+  Updater& updater,
+  std::index_sequence<Is...>
+) -> void {
+  constexpr std::size_t axis = ReductionAxes::values[RedDepth];
+  const std::size_t count    = tile_counts[axis];
+  const std::size_t t        = plan.tile_extents[axis];
+  const std::size_t phase    = plan.phases[axis];
+  const std::size_t ext      = plan.extents[axis];
+  for (std::size_t tid = 0; tid < count; ++tid) {
+    const std::size_t v_lo = std::max(phase, tid * t);
+    const std::size_t v_hi = std::min(phase + ext, (tid + 1) * t);
+    red_begin[axis]        = v_lo - phase;
+    red_len[axis]          = v_hi - v_lo;
+    if constexpr (RedDepth + 1 == ReductionAxes::size) {
+      const auto in_ptrs = std::tuple{(
+        std::get<Is>(inputs).view().data_handle() + binding_offset_at<ProblemRank>(std::get<Is>(inputs), red_begin)
+        + (dimension_for_axis<std::tuple_element_t<Is, InputTuple>>(RowAxis) < std::tuple_element_t<Is, InputTuple>::axes_type::size ? row_begin * in_strides[Is][RowAxis] : std::size_t{0})
+        + (dimension_for_axis<std::tuple_element_t<Is, InputTuple>>(SimdAxis) < std::tuple_element_t<Is, InputTuple>::axes_type::size ? col_begin : std::size_t{0})
+      )...};
+      strided_fragment_reduce_elements<
+        0,
+        Rows,
+        Columns,
+        SimdAxis,
+        RowAxis,
+        ReductionAxes,
+        ProblemRank,
+        Value,
+        InputTuple>(fragment, in_ptrs, in_strides, red_len, updater, std::index_sequence<Is...>{});
+    } else {
+      strided_fragment_reduce_tiles<RedDepth + 1, Rows, Columns, SimdAxis, RowAxis, ReductionAxes>(
+        fragment,
+        inputs,
+        in_strides,
+        tile_counts,
+        plan,
+        red_begin,
+        red_len,
+        row_begin,
+        col_begin,
+        updater,
+        std::index_sequence<Is...>{}
+      );
+    }
+  }
+}
+
+template <
+  std::size_t Rows,
+  std::size_t Columns,
+  std::size_t SimdAxis,
+  std::size_t RowAxis,
+  class ReductionAxes,
+  std::size_t ProblemRank,
+  class Output,
+  class InputTuple,
+  class Updater>
+#if defined(__clang__)
+IAI_NOINLINE
+#else
+IAI_ALWAYS_INLINE
+#endif
+  auto
+  execute_strided_fragment_block(
+#if defined(__GNUC__) || defined(__clang__)
+    typename Output::value_type* __restrict out_ptr,
+#else
+    typename Output::value_type* out_ptr,
+#endif
+    const std::size_t out_row_stride,
+    const std::size_t row_begin,
+    const std::size_t col_begin,
+    const Output& output,
+    const InputTuple& inputs,
+    const std::array<std::array<std::size_t, ProblemRank>, std::tuple_size_v<InputTuple>>& in_strides,
+    const std::array<std::size_t, ProblemRank>& tile_counts,
+    const strided_tiled_reduce_plan<ProblemRank>& plan,
+    std::array<std::size_t, ProblemRank> plane_u_begin,
+    Updater& updater
+  ) -> void {
+  using value_type                  = typename Output::value_type;
+  constexpr std::size_t input_count = std::tuple_size_v<InputTuple>;
+  std::array<std::array<value_type, Columns>, Rows> fragment;
+
+  strided_static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> void {
+    strided_static_for<Columns>([&]<std::size_t Col>() IAI_ALWAYS_INLINE_ATTR -> void {
+      if constexpr (Output::is_inout) {
+        fragment[Row][Col] = out_ptr[(row_begin + Row) * out_row_stride + (col_begin + Col)];
+      } else {
+        fragment[Row][Col] = static_cast<value_type>(output.identity());
+      }
+    });
+  });
+
+  std::array<std::size_t, ProblemRank> red_len{};
+  strided_fragment_reduce_tiles<0, Rows, Columns, SimdAxis, RowAxis, ReductionAxes>(
+    fragment,
+    inputs,
+    in_strides,
+    tile_counts,
+    plan,
+    plane_u_begin,
+    red_len,
+    row_begin,
+    col_begin,
+    updater,
+    std::make_index_sequence<input_count>{}
+  );
+
+  strided_static_for<Rows>([&]<std::size_t Row>() IAI_ALWAYS_INLINE_ATTR -> void {
+    strided_static_for<Columns>([&]<std::size_t Col>() IAI_ALWAYS_INLINE_ATTR -> void {
+      out_ptr[(row_begin + Row) * out_row_stride + (col_begin + Col)] = fragment[Row][Col];
+    });
+  });
+}
+
+template <
+  std::size_t PlaneDepth,
+  std::size_t SimdAxis,
+  std::size_t RowAxis,
+  class ReductionAxes,
+  std::size_t ProblemRank,
+  class Output,
+  class InputTuple,
+  class Updater>
+auto execute_strided_fragment_planes(
+  typename Output::value_type* out_ptr,
+  const std::array<std::size_t, ProblemRank>& out_strides,
+  const std::array<std::size_t, ProblemRank>& box_len,
+  std::array<std::size_t, ProblemRank>& plane_u_begin,
+  const Output& output,
+  const InputTuple& inputs,
+  const std::array<std::array<std::size_t, ProblemRank>, std::tuple_size_v<InputTuple>>& in_strides,
+  const std::array<std::size_t, ProblemRank>& tile_counts,
+  const strided_tiled_reduce_plan<ProblemRank>& plan,
+  Updater& updater
+) -> void {
+  if constexpr (PlaneDepth == Output::axes_type::size) {
+    using shape                      = strided_fragment_shape<Output>;
+    constexpr std::size_t rows       = shape::rows;
+    constexpr std::size_t columns    = shape::columns;
+    const std::size_t col_len        = box_len[SimdAxis];
+    const std::size_t row_len        = Output::axes_type::size > 1 ? box_len[RowAxis] : std::size_t{1};
+    const std::size_t out_row_stride = Output::axes_type::size > 1 ? out_strides[RowAxis] : std::size_t{0};
+
+    std::size_t row = 0;
+    if constexpr (rows > 1) {
+      for (; row + rows <= row_len; row += rows) {
+        std::size_t col = 0;
+        for (; col + columns <= col_len; col += columns) {
+          execute_strided_fragment_block<rows, columns, SimdAxis, RowAxis, ReductionAxes>(
+            out_ptr,
+            out_row_stride,
+            row,
+            col,
+            output,
+            inputs,
+            in_strides,
+            tile_counts,
+            plan,
+            plane_u_begin,
+            updater
+          );
+        }
+        for (; col < col_len; ++col) {
+          execute_strided_fragment_block<rows, 1, SimdAxis, RowAxis, ReductionAxes>(
+            out_ptr,
+            out_row_stride,
+            row,
+            col,
+            output,
+            inputs,
+            in_strides,
+            tile_counts,
+            plan,
+            plane_u_begin,
+            updater
+          );
+        }
+      }
+    }
+    for (; row < row_len; ++row) {
+      std::size_t col = 0;
+      for (; col + columns <= col_len; col += columns) {
+        execute_strided_fragment_block<1, columns, SimdAxis, RowAxis, ReductionAxes>(
+          out_ptr,
+          out_row_stride,
+          row,
+          col,
+          output,
+          inputs,
+          in_strides,
+          tile_counts,
+          plan,
+          plane_u_begin,
+          updater
+        );
+      }
+      for (; col < col_len; ++col) {
+        execute_strided_fragment_block<1, 1, SimdAxis, RowAxis, ReductionAxes>(
+          out_ptr,
+          out_row_stride,
+          row,
+          col,
+          output,
+          inputs,
+          in_strides,
+          tile_counts,
+          plan,
+          plane_u_begin,
+          updater
+        );
+      }
+    }
+  } else {
+    constexpr std::size_t axis = Output::axes_type::values[PlaneDepth];
+    if constexpr (axis == SimdAxis || (Output::axes_type::size > 1 && axis == RowAxis)) {
+      execute_strided_fragment_planes<PlaneDepth + 1, SimdAxis, RowAxis, ReductionAxes>(
+        out_ptr,
+        out_strides,
+        box_len,
+        plane_u_begin,
+        output,
+        inputs,
+        in_strides,
+        tile_counts,
+        plan,
+        updater
+      );
+    } else {
+      const std::size_t base_u = plane_u_begin[axis];
+      const std::size_t len    = box_len[axis];
+      const std::size_t stride = out_strides[axis];
+      for (std::size_t i = 0; i < len; ++i) {
+        plane_u_begin[axis] = base_u + i;
+        execute_strided_fragment_planes<PlaneDepth + 1, SimdAxis, RowAxis, ReductionAxes>(
+          out_ptr + i * stride,
+          out_strides,
+          box_len,
+          plane_u_begin,
+          output,
+          inputs,
+          in_strides,
+          tile_counts,
+          plan,
+          updater
+        );
+      }
+      plane_u_begin[axis] = base_u;
+    }
+  }
+}
+
+template <
+  std::size_t SimdAxis,
+  std::size_t RowAxis,
+  class ReductionAxes,
+  std::size_t ProblemRank,
+  class Output,
+  class InputTuple,
+  class Updater>
+auto host_tiled_strided_fragment_reduce(
+  const Output& output,
+  const InputTuple& inputs,
+  const strided_tiled_reduce_plan<ProblemRank>& plan,
+  const std::array<std::size_t, ProblemRank>& tile_counts,
+  const std::size_t output_tile_count,
+  const std::array<std::size_t, ProblemRank>& out_strides,
+  const std::array<std::array<std::size_t, ProblemRank>, std::tuple_size_v<InputTuple>>& in_strides,
+  Updater& updater
+) -> void {
+#if defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (std::size_t out_item = 0; out_item < output_tile_count; ++out_item) {
+    std::array<std::size_t, ProblemRank> u_begin{};
+    std::array<std::size_t, ProblemRank> box_len{};
+    std::size_t residue = out_item;
+    for (std::size_t pos = Output::axes_type::size; pos > 0; --pos) {
+      const std::size_t axis = Output::axes_type::values[pos - 1];
+      const std::size_t tid  = residue % tile_counts[axis];
+      residue /= tile_counts[axis];
+      const std::size_t t     = plan.tile_extents[axis];
+      const std::size_t phase = plan.phases[axis];
+      const std::size_t v_lo  = std::max(phase, tid * t);
+      const std::size_t v_hi  = std::min(phase + plan.extents[axis], (tid + 1) * t);
+      u_begin[axis]           = v_lo - phase;
+      box_len[axis]           = v_hi - v_lo;
+    }
+
+    auto* out_ptr = output.view().data_handle() + binding_offset_at<ProblemRank>(output, u_begin);
+    execute_strided_fragment_planes<0, SimdAxis, RowAxis, ReductionAxes>(
+      out_ptr,
+      out_strides,
+      box_len,
+      u_begin,
+      output,
+      inputs,
+      in_strides,
+      tile_counts,
+      plan,
+      updater
+    );
+  }
+}
+
 template <class ReductionAxes, std::size_t ProblemRank, class Output, class InputTuple, class Updater>
 void host_tiled_strided_reduce(
   const Output& output,
@@ -716,7 +1188,8 @@ void host_tiled_strided_reduce(
     if (plan.extents[axis] == 0) {
       tile_counts[axis] = 0;
     } else {
-      tile_counts[axis] = (plan.extents[axis] - 1) / plan.tile_extents[axis] + 1;
+      const std::size_t v_end = plan.phases[axis] + plan.extents[axis];
+      tile_counts[axis]       = (v_end - 1) / plan.tile_extents[axis] + 1;
     }
   }
 
@@ -736,6 +1209,50 @@ void host_tiled_strided_reduce(
     };
   }(std::make_index_sequence<input_count>{});
 
+  if constexpr (strided_fragment_types_eligible<Output, InputTuple>()) {
+    constexpr std::size_t back_simd = Output::axes_type::values.back();
+    constexpr std::size_t back_row
+      = Output::axes_type::size > 1 ? Output::axes_type::values[Output::axes_type::size - 2] : back_simd;
+    if (out_strides[back_simd] == 1
+        && strided_inputs_compatible_with_simd_axis<back_simd, InputTuple>(
+          in_strides,
+          std::make_index_sequence<input_count>{}
+        )) {
+      host_tiled_strided_fragment_reduce<back_simd, back_row, ReductionAxes>(
+        output,
+        inputs,
+        plan,
+        tile_counts,
+        output_tile_count,
+        out_strides,
+        in_strides,
+        updater
+      );
+      return;
+    }
+    if constexpr (Output::axes_type::size > 1) {
+      constexpr std::size_t front_simd = Output::axes_type::values.front();
+      constexpr std::size_t front_row  = Output::axes_type::values[1];
+      if (out_strides[front_simd] == 1
+          && strided_inputs_compatible_with_simd_axis<front_simd, InputTuple>(
+            in_strides,
+            std::make_index_sequence<input_count>{}
+          )) {
+        host_tiled_strided_fragment_reduce<front_simd, front_row, ReductionAxes>(
+          output,
+          inputs,
+          plan,
+          tile_counts,
+          output_tile_count,
+          out_strides,
+          in_strides,
+          updater
+        );
+        return;
+      }
+    }
+  }
+
 #if defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
@@ -747,11 +1264,12 @@ void host_tiled_strided_reduce(
       const std::size_t axis = Output::axes_type::values[pos - 1];
       const std::size_t tid  = residue % tile_counts[axis];
       residue /= tile_counts[axis];
-      const std::size_t t  = plan.tile_extents[axis];
-      const std::size_t lo = tid * t;
-      const std::size_t hi = std::min(plan.extents[axis], lo + t);
-      u_begin[axis]        = lo;
-      box_len[axis]        = hi - lo;
+      const std::size_t t     = plan.tile_extents[axis];
+      const std::size_t phase = plan.phases[axis];
+      const std::size_t v_lo  = std::max(phase, tid * t);
+      const std::size_t v_hi  = std::min(phase + plan.extents[axis], (tid + 1) * t);
+      u_begin[axis]           = v_lo - phase;
+      box_len[axis]           = v_hi - v_lo;
     }
 
     const affine_reduce_operand<Output, ProblemRank> out_op{
@@ -772,11 +1290,12 @@ void host_tiled_strided_reduce(
         const std::size_t axis = ReductionAxes::values[pos - 1];
         const std::size_t tid  = r_res % tile_counts[axis];
         r_res /= tile_counts[axis];
-        const std::size_t t  = plan.tile_extents[axis];
-        const std::size_t lo = tid * t;
-        const std::size_t hi = std::min(plan.extents[axis], lo + t);
-        red_begin[axis]      = lo;
-        red_len[axis]        = hi - lo;
+        const std::size_t t     = plan.tile_extents[axis];
+        const std::size_t phase = plan.phases[axis];
+        const std::size_t v_lo  = std::max(phase, tid * t);
+        const std::size_t v_hi  = std::min(phase + plan.extents[axis], (tid + 1) * t);
+        red_begin[axis]         = v_lo - phase;
+        red_len[axis]           = v_hi - v_lo;
       }
 
       const auto in_ops = [&]<std::size_t... Is>(std::index_sequence<Is...>) -> auto {
@@ -907,6 +1426,7 @@ void dispatch_strided_tiled_reduce(ArgumentTuple& arguments, std::index_sequence
     host_affine_strided_reduce<ReductionAxes>(output, inputs, plan.extents, updater);
     return;
   case strided_tiled_reduce_path::tiled_aligned:
+  case strided_tiled_reduce_path::tiled_peel_body_remainder:
     host_tiled_strided_reduce<ReductionAxes>(output, inputs, plan, updater);
     return;
   case strided_tiled_reduce_path::direct_fallback:
