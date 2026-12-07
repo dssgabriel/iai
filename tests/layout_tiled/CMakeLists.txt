@@ -68,6 +68,7 @@ set(
   iai_stencil
   iai_stencil_microtile
   iai_stencil_plan
+  iai_tiled_strided
   iai_tuning
 )
 

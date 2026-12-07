@@ -5,6 +5,7 @@
 #define INCLUDED_LAYOUT_TILED_LAYOUT_TILED_STRIDED
 
 #include <array>
+#include <bit>
 #include <cassert>
 #include <concepts>
 #include <cstddef>
@@ -750,8 +751,100 @@ public:
     }
 
     IAI_HOST_DEVICE inline static constexpr auto textent(rank_type i) noexcept -> index_type {
-      assert(i < rank_);
+      assert(static_cast<size_t>(i) < rank_);
       return textents_[static_cast<size_t>(i)];
+    }
+
+    /// Initial phase inside the first physical tile along dimension r (0 <= tile_offset(r) < textent(r)).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto tile_offset(rank_type r) const noexcept -> index_type {
+      assert(static_cast<size_t>(r) < rank_);
+      return static_cast<index_type>(tile_offsets_[static_cast<size_t>(r)]);
+    }
+
+    /// Canonicalized intra-tile slice step along dimension r (1 <= slice_stride(r) < textent(r), or 1 when strided).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto slice_stride(rank_type r) const noexcept -> index_type {
+      assert(static_cast<size_t>(r) < rank_);
+      return static_cast<index_type>(slice_strides_[static_cast<size_t>(r)]);
+    }
+
+    /// Extra linear offset added on each tile-boundary crossing along dimension r (0 when strided).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto tile_jump(rank_type r) const noexcept -> index_type {
+      assert(static_cast<size_t>(r) < rank_);
+      return tile_jumps_[static_cast<size_t>(r)];
+    }
+
+    /// Linear element step between adjacent elements within a tile along dimension r.
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto elem_step(rank_type r) const noexcept -> index_type {
+      assert(static_cast<size_t>(r) < rank_);
+      return elem_steps_[static_cast<size_t>(r)];
+    }
+
+    /// Inter-tile linear stride between adjacent full tiles along contiguous dimension r (division-free).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto tile_stride(rank_type r) const noexcept -> index_type {
+      assert(static_cast<size_t>(r) < rank_);
+      if (empty()) {
+        return index_type{0};
+      }
+      const auto dim = static_cast<size_t>(r);
+      using uindex_t = std::make_unsigned_t<index_type>;
+      return static_cast<index_type>(
+        static_cast<uindex_t>(tile_jumps_[dim])
+        + static_cast<uindex_t>(textents_[dim]) * static_cast<uindex_t>(elem_steps_[dim])
+      );
+    }
+
+    /// Inter-tile linear strides along every dimension (division-free).
+    [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_strides() const noexcept
+      -> std::array<index_type, rank_> {
+      return tile_grid_strides_impl(std::make_index_sequence<rank_>());
+    }
+
+    /// True when dimension r is purely affine (zero tile jump, stride == elem_step(r)).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_dim_strided(rank_type r) const noexcept -> bool {
+      assert(static_cast<size_t>(r) < rank_);
+      return empty() || tile_jumps_[static_cast<size_t>(r)] == index_type{0};
+    }
+
+    /// True when dimension r steps contiguously through tiles (slice_stride(r) == 1),
+    /// enabling peel / aligned-body / remainder decomposition.
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_dim_contiguous_tiled(rank_type r) const noexcept -> bool {
+      assert(static_cast<size_t>(r) < rank_);
+      return !empty() && slice_strides_[static_cast<size_t>(r)] == tile_offset_type{1};
+    }
+
+    /// True when dimension r has zero phase, unit slice stride, and an extent divisible by textent(r).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_dim_tile_aligned(rank_type r) const noexcept -> bool {
+      assert(static_cast<size_t>(r) < rank_);
+      if (empty()) {
+        return true;
+      }
+      const auto dim = static_cast<size_t>(r);
+      if (slice_strides_[dim] != tile_offset_type{1} || tile_offsets_[dim] != tile_offset_type{0}) {
+        return false;
+      }
+      using uindex_t = std::make_unsigned_t<index_type>;
+      return (static_cast<uindex_t>(extents_.extent(r)) % static_cast<uindex_t>(textents_[dim])) == uindex_t{0};
+    }
+
+    /// True when every dimension is contiguous tiled (or the mapping is empty).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_contiguous_tiled() const noexcept -> bool {
+      if (empty()) {
+        return true;
+      }
+      for (size_t r = 0; r < rank_; ++r) {
+        if (slice_strides_[r] != tile_offset_type{1}) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    /// True when every dimension is tile-aligned (or the mapping is empty).
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_tile_aligned() const noexcept -> bool {
+      if (empty()) {
+        return true;
+      }
+      return is_tile_aligned_impl(std::make_index_sequence<rank_>());
     }
 
   private:
@@ -853,6 +946,25 @@ public:
       elem_steps_[Dim]    = canon.elem_step;
     }
 
+    template <size_t... Is>
+    [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto tile_grid_strides_impl(std::index_sequence<Is...>) const noexcept
+      -> std::array<index_type, rank_> {
+      return {tile_stride(static_cast<rank_type>(Is))...};
+    }
+
+    template <size_t... Is>
+    [[nodiscard]] IAI_HOST_DEVICE inline constexpr auto is_tile_aligned_impl(std::index_sequence<Is...>) const noexcept
+      -> bool {
+      using uindex_t = std::make_unsigned_t<index_type>;
+      return (
+        (
+          slice_strides_[Is] == tile_offset_type{1} && tile_offsets_[Is] == tile_offset_type{0}
+          && (TileExtents...[Is] == 1 || (static_cast<uindex_t>(extents_.extent(static_cast<rank_type>(Is))) % static_cast<uindex_t>(TileExtents...[Is])) == uindex_t{0})
+        )
+        && ...
+      );
+    }
+
     template <size_t Dim>
     [[nodiscard]] IAI_ALWAYS_INLINE constexpr auto dim_offset(index_type idx) const noexcept -> index_type {
       using uindex_t = std::make_unsigned_t<index_type>;
@@ -864,7 +976,12 @@ public:
         const auto pos          = static_cast<uindex_t>(
           static_cast<uindex_t>(tile_offsets_[Dim]) + u * static_cast<uindex_t>(slice_strides_[Dim])
         );
-        const auto tile_idx = static_cast<uindex_t>(pos / tile_ext);
+        uindex_t tile_idx = 0;
+        if constexpr (std::has_single_bit(TileExtents...[Dim])) {
+          tile_idx = static_cast<uindex_t>(pos >> static_cast<unsigned>(std::countr_zero(TileExtents...[Dim])));
+        } else {
+          tile_idx = static_cast<uindex_t>(pos / tile_ext);
+        }
         return static_cast<index_type>(
           tile_idx * static_cast<uindex_t>(tile_jumps_[Dim]) + u * static_cast<uindex_t>(elem_steps_[Dim])
         );

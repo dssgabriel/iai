@@ -38,6 +38,7 @@ target_sources(
       detail/native_tiled_view.hpp
       detail/stencil.hpp
       detail/stencil_microtile.hpp
+      detail/strided_tiled_reduce.hpp
       detail/tuning_native_reduce.hpp
 )
 target_link_libraries(iai INTERFACE layout_tiled::layout_tiled iai::tuning)

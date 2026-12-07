@@ -61,7 +61,7 @@ consteval auto stencil_mapping_supported() -> bool {
     using layout          = typename View::layout_type;
     constexpr bool affine = std::same_as<layout, std::layout_right> || std::same_as<layout, std::layout_left>
                             || std::same_as<layout, std::layout_stride>;
-    return recognized_layout_tiled_mapping<mapping>
+    return any_recognized_layout_tiled_mapping<mapping>
            || (affine && std::same_as<mapping, typename layout::template mapping<typename View::extents_type>>);
   }
 }
@@ -229,6 +229,10 @@ IAI_ALWAYS_INLINE auto stencil_strides(const View& view) {
   if constexpr (recognized_layout_tiled_mdspan<View>) {
     for (std::size_t d = 0; d < View::rank(); ++d) {
       result[d] = static_cast<std::size_t>(View::mapping_type::tstride(static_cast<typename View::rank_type>(d)));
+    }
+  } else if constexpr (recognized_layout_tiled_strided_mdspan<View>) {
+    for (std::size_t d = 0; d < View::rank(); ++d) {
+      result[d] = static_cast<std::size_t>(view.mapping().elem_step(static_cast<typename View::rank_type>(d)));
     }
   } else {
     for (std::size_t d = 0; d < View::rank(); ++d) {
@@ -758,7 +762,7 @@ constexpr auto stencil_floor_tile(std::ptrdiff_t displacement, std::size_t exten
 
 template <class Input, class Points>
 constexpr auto make_stencil_native_plan(const Points& points) {
-  constexpr auto tile = layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+  constexpr auto tile = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
   stencil_native_plan<Points::rank, Points::size> plan;
   for (std::size_t p = 0; p < Points::size; ++p) {
     std::size_t variables = 0;
@@ -802,7 +806,7 @@ inline constexpr auto static_stencil_native_plan = make_stencil_native_plan<Inpu
 template <class View>
 IAI_ALWAYS_INLINE auto stencil_outer_strides(const View& view) {
   std::array<std::size_t, View::rank()> result{};
-  if constexpr (recognized_layout_tiled_mdspan<View>) {
+  if constexpr (any_recognized_layout_tiled_mdspan<View>) {
     const auto strides = view.mapping().tile_grid_strides();
     for (std::size_t d = 0; d < View::rank(); ++d) {
       result[d] = static_cast<std::size_t>(strides[d]);
@@ -901,7 +905,7 @@ struct stencil_axis_events {
 
 template <std::size_t Axis, class Input, class Points>
 constexpr auto stencil_axis_cuts(const stencil_native_plan<Points::rank, Points::size>& plan) {
-  using mapping_traits = layout_tiled_mapping_traits<typename Input::mapping_type>;
+  using mapping_traits = any_layout_tiled_mapping_traits<typename Input::mapping_type>;
   constexpr auto shape = mapping_traits::tile_extents;
   constexpr auto axis  = Axis;
   stencil_axis_events<Points::size> events;
@@ -1029,7 +1033,7 @@ IAI_ALWAYS_INLINE void stencil_apply_event(
 template <std::size_t Begin, std::size_t Width, std::size_t Point, std::size_t Axis, class Input, class Points>
 consteval auto stencil_packet_split() -> std::size_t {
   constexpr auto residue = static_stencil_native_plan<Input, Points>.residues[Point][Axis];
-  constexpr auto extent  = layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents[Axis];
+  constexpr auto extent  = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents[Axis];
   constexpr auto cut     = extent - residue;
   return residue != 0 && cut > Begin && cut - Begin < Width ? cut - Begin : Width;
 }
@@ -1188,11 +1192,11 @@ struct stencil_address_plan_summary {
 // sources and is a setup bound, never a count of accesses made by the callback.
 template <bool Left, bool Simd, class Output, class Input, class Points>
 consteval auto inspect_stencil_address_plan() {
-  static_assert(Points::is_static && recognized_layout_tiled_mdspan<Input>);
+  static_assert(Points::is_static && any_recognized_layout_tiled_mdspan<Input>);
   constexpr auto& plan    = static_stencil_native_plan<Input, Points>;
   constexpr auto& cuts    = static_stencil_all_cuts<Input, Points>;
   constexpr auto schedule = static_stencil_row_schedule<Left, Simd, Output, Input, Points>;
-  constexpr auto shape    = layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+  constexpr auto shape    = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
   constexpr auto halo     = stencil_halo_shape(Points{});
   constexpr auto width    = stencil_packet_width<Output, Input>();
   stencil_address_plan_summary result;
@@ -1238,7 +1242,7 @@ IAI_ALWAYS_INLINE void stencil_static_span(
   constexpr auto axis  = Left ? 0 : Points::rank - 1;
   constexpr auto begin = Schedule.begins[Span], end = Schedule.ends[Span];
   constexpr auto previous               = Span == 0 ? 0 : Schedule.begins[Span - 1];
-  [[maybe_unused]] constexpr auto shape = layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+  [[maybe_unused]] constexpr auto shape = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
   constexpr auto& plan                  = static_stencil_native_plan<Input, Points>;
   (
     [&] -> auto {
@@ -1300,7 +1304,7 @@ IAI_ALWAYS_INLINE void stencil_static_row(
   // those bases to the common row-exit state expected by sparse restoration.
   constexpr auto last_begin             = schedule.begins[schedule.size - 1];
   constexpr auto axis                   = Left ? 0 : Points::rank - 1;
-  [[maybe_unused]] constexpr auto shape = layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+  [[maybe_unused]] constexpr auto shape = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
   constexpr auto& plan                  = static_stencil_native_plan<Input, Points>;
   [&]<std::size_t... P>(std::index_sequence<P...>) -> auto {
     (
@@ -1335,7 +1339,7 @@ IAI_ALWAYS_INLINE void stencil_native_rows(
   std::size_t input_offset  = 0
 ) {
   constexpr auto axis                = Left ? Points::rank - 1 - Depth : Depth;
-  using mapping_traits               = layout_tiled_mapping_traits<typename Input::mapping_type>;
+  using mapping_traits               = any_layout_tiled_mapping_traits<typename Input::mapping_type>;
   constexpr auto shape               = mapping_traits::tile_extents;
   constexpr bool boundary_continuous = mapping_traits::template is_axis_boundary_continuous<axis>;
   const auto first = box.begin[axis], last = box.end[axis];
@@ -1809,8 +1813,261 @@ void stencil_reference_loop(
 
 #include "stencil_microtile.hpp"
 
+template <recognized_layout_tiled_strided_mdspan View, std::size_t... Dimensions>
+IAI_ALWAYS_INLINE auto rebind_strided_tiled_view_impl(const View& view, std::index_sequence<Dimensions...>) {
+  using extents_type = typename View::extents_type;
+  using index_type   = typename View::index_type;
+  using rank_type    = typename View::rank_type;
+  using mapping_type = std::layout_stride::mapping<extents_type>;
+  using rebound_type
+    = std::mdspan<typename View::element_type, extents_type, std::layout_stride, typename View::accessor_type>;
+  const std::array<index_type, View::rank()> strides{view.mapping().stride(static_cast<rank_type>(Dimensions))...};
+  return rebound_type(view.data_handle(), mapping_type(view.extents(), strides), view.accessor());
+}
+
+template <recognized_layout_tiled_strided_mdspan View>
+IAI_ALWAYS_INLINE auto rebind_strided_tiled_view(const View& view) {
+  return rebind_strided_tiled_view_impl(view, std::make_index_sequence<View::rank()>{});
+}
+
+template <class View>
+auto stencil_view_is_tile_aligned(const View& view) -> bool {
+  if constexpr (recognized_layout_tiled_mdspan<View>) {
+    return true;
+  } else if constexpr (recognized_layout_tiled_strided_mdspan<View>) {
+    return view.mapping().is_tile_aligned();
+  } else {
+    return false;
+  }
+}
+
+template <class Output, class Input>
+auto stencil_tiled_strided_aligned_with_input(const Output& output, const Input& input) -> bool {
+  if (!stencil_view_is_tile_aligned(input)) {
+    return false;
+  }
+  if constexpr (!any_recognized_layout_tiled_mdspan<Output>) {
+    return true;
+  } else {
+    if (!stencil_view_is_tile_aligned(output)) {
+      return false;
+    }
+    constexpr auto in_shape  = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+    constexpr auto out_shape = any_layout_tiled_mapping_traits<typename Output::mapping_type>::tile_extents;
+    for (std::size_t d = 0; d < Input::rank(); ++d) {
+      if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
+        if (output.mapping().is_dim_strided(static_cast<typename Output::rank_type>(d))) {
+          continue;
+        }
+      }
+      if (out_shape[d] != in_shape[d]) {
+        return false;
+      }
+    }
+    return true;
+  }
+}
+
+template <bool Left, class Output, class Input, class Points, class Cuts, class Updater>
+void execute_tiled_strided_stencil_piece(
+  const Output& output,
+  const Input& input,
+  const Points& points,
+  const std::array<std::size_t, Points::rank>& u_begin,
+  const stencil_box<Points::rank>& local,
+  const std::array<std::size_t, Points::rank>& out_strides,
+  const std::array<std::size_t, Points::rank>& in_strides,
+  const std::array<std::size_t, Points::rank>& in_outer_strides,
+  const Cuts& cuts,
+  Updater& updater
+) {
+  const auto output_origin = stencil_mapping_offset(output, u_begin, std::make_index_sequence<Points::rank>{});
+  const auto bound_output
+    = stencil_affine_access<Output>{output.accessor(), output.data_handle(), {output_origin}, out_strides};
+  auto bound_inputs = [&]<std::size_t... P>(std::index_sequence<P...>) -> auto {
+    const auto point_origin = [&](std::size_t p) -> std::size_t {
+      auto shifted = u_begin;
+      for (std::size_t d = 0; d < Points::rank; ++d) {
+        shifted[d] = stencil_shift(shifted[d], points[p][d]);
+      }
+      return stencil_mapping_offset(input, shifted, std::make_index_sequence<Points::rank>{});
+    };
+    return stencil_affine_access<Input, Points::size>{
+      input.accessor(),
+      input.data_handle(),
+      {point_origin(P)...},
+      in_strides
+    };
+  }(std::make_index_sequence<Points::size>{});
+  constexpr bool ordinary
+    = stencil_experiment_policy<Output::rank()>::ordinary_access
+      && std::is_arithmetic_v<typename Output::value_type> && std::is_arithmetic_v<typename Input::value_type>
+      && std::same_as<typename Output::accessor_type, std::default_accessor<typename Output::element_type>>
+      && std::same_as<typename Input::accessor_type, std::default_accessor<typename Input::element_type>>;
+  constexpr auto axis = Left ? 0 : Points::rank - 1;
+  if constexpr (ordinary) {
+    if (out_strides[axis] == 1 && in_strides[axis] == 1) {
+      if constexpr (stencil_raw_packet_rows<Left, Output, Input, Points>()) {
+        stencil_native_packet_rows<Left, Output, Input, Points>(
+          output.data_handle(),
+          input.data_handle(),
+          output,
+          input,
+          bound_output,
+          bound_inputs,
+          local,
+          in_outer_strides,
+          cuts,
+          updater
+        );
+      } else {
+        stencil_native_rows<Left, true, 0, Output, Input, Points>(
+          bound_output,
+          bound_inputs,
+          local,
+          in_outer_strides,
+          cuts,
+          updater
+        );
+      }
+      return;
+    }
+  }
+  stencil_native_rows<Left, false, 0, Output, Input, Points>(
+    bound_output,
+    bound_inputs,
+    local,
+    in_outer_strides,
+    cuts,
+    updater
+  );
+}
+
+template <class Output, class Input, class Points, class Updater>
+void execute_stencil_reference_parallel(
+  const Output& output,
+  const Input& input,
+  const Points& points,
+  const stencil_box<Points::rank>& interior,
+  Updater& updater
+) {
+  const auto outer_count = interior.end[0] - interior.begin[0];
+  stencil_distribute(outer_count, [&](std::size_t index) -> void {
+    auto slice     = interior;
+    slice.begin[0] = interior.begin[0] + index;
+    slice.end[0]   = slice.begin[0] + 1;
+    std::array<std::size_t, Points::rank> coordinate{};
+    stencil_reference_loop(output, input, points, slice, coordinate, updater);
+  });
+}
+
+template <bool Left, class Output, class Input, class Points, class Updater>
+void execute_tiled_strided_stencil_host(
+  const stencil_operation<Output, Input, Points, Updater>& operation,
+  const stencil_box<Points::rank>& interior
+) {
+  const auto& [output, input, points, updater] = operation;
+  if constexpr (any_recognized_layout_tiled_mdspan<Input>) {
+    if (stencil_tiled_strided_aligned_with_input(output, input)) {
+      constexpr auto shape        = any_layout_tiled_mapping_traits<typename Input::mapping_type>::tile_extents;
+      const auto out_strides      = stencil_strides(output);
+      const auto in_strides       = stencil_strides(input);
+      const auto in_outer_strides = stencil_outer_strides(input);
+      const auto cuts             = [&] -> auto {
+        if constexpr (Points::is_static) {
+          return static_stencil_all_cuts<Input, Points>;
+        } else {
+          const auto plan = make_stencil_native_plan<Input>(points);
+          return stencil_all_cuts<Input, Points>(plan, std::make_index_sequence<Points::rank>{});
+        }
+      }();
+      std::array<std::size_t, Points::rank> tile_first{}, tile_counts{};
+      std::size_t total_tiles = 1;
+      for (std::size_t d = 0; d < Points::rank; ++d) {
+        tile_first[d]  = interior.begin[d] / shape[d];
+        tile_counts[d] = (interior.end[d] - 1) / shape[d] - tile_first[d] + 1;
+        total_tiles *= tile_counts[d];
+      }
+      stencil_distribute(total_tiles, [&](std::size_t item) -> void {
+        auto residue = item;
+        std::array<std::size_t, Points::rank> u_begin{};
+        stencil_box<Points::rank> local{};
+        for (std::size_t position = 0; position < Points::rank; ++position) {
+          const auto d       = Left ? position : Points::rank - 1 - position;
+          const auto tile_id = tile_first[d] + residue % tile_counts[d];
+          residue /= tile_counts[d];
+          const auto tile_lo = tile_id * shape[d];
+          const auto tile_hi = tile_lo + shape[d];
+          const auto lo      = std::max(interior.begin[d], tile_lo);
+          const auto hi      = std::min(interior.end[d], tile_hi);
+          local.begin[d]     = lo - tile_lo;
+          local.end[d]       = hi - tile_lo;
+          u_begin[d]         = lo;
+        }
+        execute_tiled_strided_stencil_piece<
+          Left>(output, input, points, u_begin, local, out_strides, in_strides, in_outer_strides, cuts, updater);
+      });
+      return;
+    }
+  } else if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
+    if (output.mapping().is_tile_aligned()) {
+      constexpr auto shape = layout_tiled_strided_mapping_traits<typename Output::mapping_type>::tile_extents;
+      std::array<std::size_t, Points::rank> tile_first{}, tile_counts{};
+      std::size_t total_tiles = 1;
+      for (std::size_t d = 0; d < Points::rank; ++d) {
+        tile_first[d]  = interior.begin[d] / shape[d];
+        tile_counts[d] = (interior.end[d] - 1) / shape[d] - tile_first[d] + 1;
+        total_tiles *= tile_counts[d];
+      }
+      stencil_distribute(total_tiles, [&](std::size_t item) -> void {
+        auto residue = item;
+        stencil_box<Points::rank> box{};
+        for (std::size_t position = 0; position < Points::rank; ++position) {
+          const auto d       = Left ? position : Points::rank - 1 - position;
+          const auto tile_id = tile_first[d] + residue % tile_counts[d];
+          residue /= tile_counts[d];
+          const auto tile_lo = tile_id * shape[d];
+          const auto tile_hi = tile_lo + shape[d];
+          box.begin[d]       = std::max(interior.begin[d], tile_lo);
+          box.end[d]         = std::min(interior.end[d], tile_hi);
+        }
+        execute_stencil_region<Left>(output, input, points, box, updater);
+      });
+      return;
+    }
+  }
+  execute_stencil_reference_parallel(output, input, points, interior, updater);
+}
+
+template <class Output, class Input, class Points, class Updater>
+void dispatch_tiled_strided_stencil(
+  const stencil_operation<Output, Input, Points, Updater>& operation,
+  const stencil_box<Points::rank>& interior
+) {
+  const auto out_strides = stencil_strides(operation.output);
+  if constexpr (stencil_experiment_policy<Points::rank>::inner_left >= 0) {
+    execute_tiled_strided_stencil_host<stencil_experiment_policy<Points::rank>::inner_left == 1>(operation, interior);
+  } else if (out_strides[0] == 1 && (Points::rank == 1 || out_strides[Points::rank - 1] != 1)) {
+    execute_tiled_strided_stencil_host<true>(operation, interior);
+  } else {
+    execute_tiled_strided_stencil_host<false>(operation, interior);
+  }
+}
+
 template <bool Reference = false, class Output, class Input, class Points, class Updater>
 void dispatch_stencil(const Output& output, const Input& input, const Points& points, Updater& updater) {
+  if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
+    if (output.mapping().is_strided()) {
+      dispatch_stencil<Reference>(rebind_strided_tiled_view(output), input, points, updater);
+      return;
+    }
+  }
+  if constexpr (recognized_layout_tiled_strided_mdspan<Input>) {
+    if (input.mapping().is_strided()) {
+      dispatch_stencil<Reference>(output, rebind_strided_tiled_view(input), points, updater);
+      return;
+    }
+  }
   const auto interior = stencil_interior(output, input, points);
   for (std::size_t d = 0; d < Points::rank; ++d) {
     if (interior.begin[d] == interior.end[d]) {
@@ -1819,6 +2076,15 @@ void dispatch_stencil(const Output& output, const Input& input, const Points& po
   }
   stencil_assert_no_overlap(output, input);
   auto operation = stencil_operation{output, input, points, updater};
+  if constexpr (recognized_layout_tiled_strided_mdspan<Output> || recognized_layout_tiled_strided_mdspan<Input>) {
+    if constexpr (Reference) {
+      std::array<std::size_t, Points::rank> coordinate{};
+      stencil_reference_loop(output, input, points, interior, coordinate, updater);
+    } else {
+      dispatch_tiled_strided_stencil(operation, interior);
+    }
+    return;
+  }
   if constexpr (!Reference && stencil_use_microtiles<Output, Input, Points>()) {
     if (stencil_complete_microtiles<Input, Points>(input)) {
       std::size_t workers = 1;

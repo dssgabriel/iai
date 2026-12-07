@@ -10,6 +10,7 @@
 
 #include "bindings.hpp"
 #include "detail/native_tiled_reduce_policy.hpp"
+#include "detail/strided_tiled_reduce.hpp"
 
 namespace iai {
 
@@ -23,6 +24,16 @@ template <std::size_t... ReductionAxes, class... Arguments>
 void md_reduce(Arguments&&... arguments) {
   auto argument_tuple = std::forward_as_tuple(std::forward<Arguments>(arguments)...);
   detail::dispatch_native_tiled_reduce<detail::axis_list<ReductionAxes...>>(
+    argument_tuple,
+    std::make_index_sequence<sizeof...(Arguments) - 2>()
+  );
+}
+
+template <std::size_t... ReductionAxes, class... Arguments>
+  requires (detail::valid_strided_tiled_reduce_call<detail::axis_list<ReductionAxes...>, Arguments...>())
+void md_reduce(Arguments&&... arguments) {
+  auto argument_tuple = std::forward_as_tuple(std::forward<Arguments>(arguments)...);
+  detail::dispatch_strided_tiled_reduce<detail::axis_list<ReductionAxes...>>(
     argument_tuple,
     std::make_index_sequence<sizeof...(Arguments) - 2>()
   );
