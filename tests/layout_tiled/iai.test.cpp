@@ -235,10 +235,17 @@ constexpr auto hierarchical_decomposition_matches_mapping() -> bool {
   using mapping_type = typename Layout::template mapping<extents_type>;
   const mapping_type mapping{};
   const iai::detail::native_tile_decomposition decomposition(mapping);
+  if (decomposition.tile_grid_extents() != mapping.tile_grid_extents()
+      || decomposition.tile_grid_strides() != mapping.tile_grid_strides()) {
+    return false;
+  }
   for (std::size_t i = 0; i < 4; ++i) {
     for (std::size_t j = 0; j < 8; ++j) {
-      const auto logical = std::array<std::size_t, 2>{i, j};
-      if (decomposition(decomposition.split(logical)) != mapping(i, j)) {
+      const auto logical    = std::array<std::size_t, 2>{i, j};
+      const auto decomposed = decomposition.split(logical);
+      if (decomposition(decomposed) != mapping(i, j)
+          || decomposition.fixed_tile_offset(decomposed.tile)
+               != mapping.tile_grid_offset(decomposed.tile[0], decomposed.tile[1])) {
         return false;
       }
     }
@@ -250,6 +257,17 @@ static_assert(hierarchical_decomposition_matches_mapping<layout_tiled::layout_rt
 static_assert(hierarchical_decomposition_matches_mapping<layout_tiled::layout_rtl<2, 4>>());
 static_assert(hierarchical_decomposition_matches_mapping<layout_tiled::layout_ltr<2, 4>>());
 static_assert(hierarchical_decomposition_matches_mapping<layout_tiled::layout_ltl<2, 4>>());
+
+using rtl_traits_2d
+  = iai::detail::layout_tiled_mapping_traits<layout_tiled::layout_rtl<2, 4>::mapping<std::dextents<std::size_t, 2>>>;
+using rtr_traits_2d
+  = iai::detail::layout_tiled_mapping_traits<layout_tiled::layout_rtr<2, 4>::mapping<std::dextents<std::size_t, 2>>>;
+static_assert(rtl_traits_2d::has_linear_fast_dim && rtl_traits_2d::fast_dim == 1);
+static_assert(!rtl_traits_2d::is_axis_boundary_continuous<0> && rtl_traits_2d::is_axis_boundary_continuous<1>);
+static_assert(rtl_traits_2d::linear_axes == std::array{false, true});
+static_assert(!rtr_traits_2d::has_linear_fast_dim && rtr_traits_2d::fast_dim == 1);
+static_assert(!rtr_traits_2d::is_axis_boundary_continuous<0> && !rtr_traits_2d::is_axis_boundary_continuous<1>);
+static_assert(rtr_traits_2d::linear_axes == std::array{false, false});
 
 template <class Element>
 struct offset_counting_accessor {

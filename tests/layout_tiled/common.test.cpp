@@ -573,3 +573,156 @@ TEST(common, stridedness_and_global_stride_semantics) {
   check_all_3d.template operator()<layout_tiled::layout_rtl>();
   check_all_3d.template operator()<layout_tiled::layout_rtr>();
 }
+
+TEST(basic_tiled_mapping, tile_grid_helpers_and_linear_axis_traits) {
+  // Linear-axis static traits across layouts, ranks, unit tiles, and static extents
+  using dyn1 = std::dextents<size_t, 1>;
+  using dyn2 = std::dextents<size_t, 2>;
+  using dyn3 = std::dextents<size_t, 3>;
+
+  // Rank 1: always boundary-continuous and linear
+  static_assert(layout_tiled::layout_rtr<4>::mapping<dyn1>::has_linear_fast_dim());
+  static_assert(layout_tiled::layout_rtr<4>::mapping<dyn1>::fast_dim() == 0);
+  static_assert(layout_tiled::layout_rtr<4>::mapping<dyn1>::is_axis_boundary_continuous<0>());
+  static_assert(layout_tiled::layout_rtr<4>::mapping<dyn1>::is_axis_linear<0>());
+  static_assert(layout_tiled::layout_rtr<4>::mapping<dyn1>::linear_axes() == std::array{true});
+
+  // 2D non-unit tiles: rtl/ltr have linear fast dim; rtr/ltl do not
+  using rtr2 = layout_tiled::layout_rtr<4, 8>::mapping<dyn2>;
+  using rtl2 = layout_tiled::layout_rtl<4, 8>::mapping<dyn2>;
+  using ltr2 = layout_tiled::layout_ltr<4, 8>::mapping<dyn2>;
+  using ltl2 = layout_tiled::layout_ltl<4, 8>::mapping<dyn2>;
+
+  static_assert(!rtr2::has_linear_fast_dim() && rtr2::fast_dim() == 1);
+  static_assert(!rtr2::is_axis_boundary_continuous<0>() && !rtr2::is_axis_boundary_continuous<1>());
+  static_assert(rtr2::linear_axes() == std::array{false, false});
+
+  static_assert(rtl2::has_linear_fast_dim() && rtl2::fast_dim() == 1);
+  static_assert(!rtl2::is_axis_boundary_continuous<0>() && rtl2::is_axis_boundary_continuous<1>());
+  static_assert(rtl2::linear_axes() == std::array{false, true});
+
+  static_assert(ltr2::has_linear_fast_dim() && ltr2::fast_dim() == 0);
+  static_assert(ltr2::is_axis_boundary_continuous<0>() && !ltr2::is_axis_boundary_continuous<1>());
+  static_assert(ltr2::linear_axes() == std::array{true, false});
+
+  static_assert(!ltl2::has_linear_fast_dim() && ltl2::fast_dim() == 0);
+  static_assert(!ltl2::is_axis_boundary_continuous<0>() && !ltl2::is_axis_boundary_continuous<1>());
+  static_assert(ltl2::linear_axes() == std::array{false, false});
+
+  // Degenerate unit tiles: rtr<1, 8> collapses fast dim 1; rtr<1, 4, 8> has linear dim 0 (not boundary-continuous)
+  using rtr_unit_outer = layout_tiled::layout_rtr<1, 8>::mapping<dyn2>;
+  static_assert(rtr_unit_outer::has_linear_fast_dim());
+  static_assert(!rtr_unit_outer::is_axis_boundary_continuous<0>());
+  static_assert(rtr_unit_outer::is_axis_boundary_continuous<1>());
+  static_assert(rtr_unit_outer::linear_axes() == std::array{true, true});
+
+  using ltl_unit_outer = layout_tiled::layout_ltl<8, 1>::mapping<dyn2>;
+  static_assert(ltl_unit_outer::has_linear_fast_dim());
+  static_assert(ltl_unit_outer::is_axis_boundary_continuous<0>());
+  static_assert(!ltl_unit_outer::is_axis_boundary_continuous<1>());
+  static_assert(ltl_unit_outer::linear_axes() == std::array{true, true});
+
+  using rtr3_unit0 = layout_tiled::layout_rtr<1, 4, 8>::mapping<dyn3>;
+  static_assert(!rtr3_unit0::has_linear_fast_dim());
+  static_assert(!rtr3_unit0::is_axis_boundary_continuous<0>());
+  static_assert(rtr3_unit0::is_axis_linear<0>());
+  static_assert(rtr3_unit0::linear_axes() == std::array{true, false, false});
+
+  // 3D mixed-order unit tile: rtl<2, 4, 1> is boundary-continuous along z (dim 2)
+  using rtl3_z1 = layout_tiled::layout_rtl<2, 4, 1>::mapping<dyn3>;
+  static_assert(rtl3_z1::has_linear_fast_dim() && rtl3_z1::fast_dim() == 2);
+  static_assert(rtl3_z1::is_axis_boundary_continuous<2>());
+  static_assert(rtl3_z1::linear_axes() == std::array{false, false, true});
+
+  // Static single-tile faster dimensions unlock boundary continuity on slower dimensions
+  using static_fast_ext = std::extents<size_t, std::dynamic_extent, 4, 8>;
+  using rtr3_static     = layout_tiled::layout_rtr<2, 4, 8>::mapping<static_fast_ext>;
+  static_assert(rtr3_static::is_axis_boundary_continuous<0>());
+  static_assert(!rtr3_static::is_axis_boundary_continuous<1>());
+  static_assert(rtr3_static::linear_axes() == std::array{true, true, true});
+  static_assert(rtr3_static::is_always_strided());
+
+  // Compile-time constexpr verification of tile_grid_* and tile_and_local_coords
+  constexpr auto check_constexpr_3d = []<template <size_t...> class Layout>() consteval -> bool {
+    using map_t = typename Layout<3, 5, 7>::template mapping<std::extents<size_t, 6, 15, 14>>;
+    const map_t m{};
+    const auto grid    = m.tile_grid_extents();
+    const auto strides = m.tile_grid_strides();
+    if (grid != std::array<size_t, 3>{2, 3, 2}) {
+      return false;
+    }
+    if (strides[0] != m.template tile_grid_stride<0>() || strides[1] != m.template tile_grid_stride<1>()
+        || strides[2] != m.template tile_grid_stride<2>()) {
+      return false;
+    }
+    for (size_t t0 = 0; t0 < grid[0]; ++t0) {
+      for (size_t t1 = 0; t1 < grid[1]; ++t1) {
+        for (size_t t2 = 0; t2 < grid[2]; ++t2) {
+          const size_t expected = t0 * strides[0] + t1 * strides[1] + t2 * strides[2];
+          if (m.tile_grid_offset(t0, t1, t2) != expected || m(t0 * 3, t1 * 5, t2 * 7) != expected) {
+            return false;
+          }
+        }
+      }
+    }
+    const auto split = m.tile_and_local_coords(5, 13, 10);
+    return split.tile == std::array<size_t, 3>{1, 2, 1} && split.local == std::array<size_t, 3>{2, 3, 3};
+  };
+  static_assert(check_constexpr_3d.template operator()<layout_tiled::layout_rtr>());
+  static_assert(check_constexpr_3d.template operator()<layout_tiled::layout_rtl>());
+  static_assert(check_constexpr_3d.template operator()<layout_tiled::layout_ltr>());
+  static_assert(check_constexpr_3d.template operator()<layout_tiled::layout_ltl>());
+
+  // Exhaustive runtime oracle for non-power-of-two 3D mappings across all 4 layouts
+  auto check_runtime_3d = []<template <size_t...> class Layout>() -> void {
+    using map_t = typename Layout<3, 5, 7>::template mapping<dyn3>;
+    const map_t m(dyn3(9, 15, 14));
+    const auto grid    = m.tile_grid_extents();
+    const auto strides = m.tile_grid_strides();
+    EXPECT_EQ(grid, (std::array<size_t, 3>{3, 3, 2}));
+    EXPECT_EQ(strides[0], m.template tile_grid_stride<0>());
+    EXPECT_EQ(strides[1], m.template tile_grid_stride<1>());
+    EXPECT_EQ(strides[2], m.template tile_grid_stride<2>());
+
+    for (size_t i = 0; i < 9; ++i) {
+      for (size_t j = 0; j < 15; ++j) {
+        for (size_t k = 0; k < 14; ++k) {
+          const auto split = m.tile_and_local_coords(i, j, k);
+          EXPECT_EQ(split.tile, (std::array<size_t, 3>{i / 3, j / 5, k / 7}));
+          EXPECT_EQ(split.local, (std::array<size_t, 3>{i % 3, j % 5, k % 7}));
+          const size_t base = m.tile_grid_offset(split.tile[0], split.tile[1], split.tile[2]);
+          EXPECT_EQ(base, m.tile_offset_outer(i, j, k));
+          EXPECT_EQ(base, split.tile[0] * strides[0] + split.tile[1] * strides[1] + split.tile[2] * strides[2]);
+          const size_t inner = split.local[0] * map_t::tstride(0) + split.local[1] * map_t::tstride(1)
+                               + split.local[2] * map_t::tstride(2);
+          EXPECT_EQ(base + inner, m(i, j, k));
+        }
+      }
+    }
+  };
+  check_runtime_3d.template operator()<layout_tiled::layout_rtr>();
+  check_runtime_3d.template operator()<layout_tiled::layout_rtl>();
+  check_runtime_3d.template operator()<layout_tiled::layout_ltr>();
+  check_runtime_3d.template operator()<layout_tiled::layout_ltl>();
+
+  // Narrow unsigned index type, empty extent, and custom convertible index wrapper
+  {
+    struct custom_tile_idx {
+      int value; // NOLINT(misc-non-private-member-variables-in-classes)
+      // NOLINTNEXTLINE(*-explicit-constructor,hicpp-explicit-conversions)
+      constexpr operator std::uint8_t() const noexcept {
+        return static_cast<std::uint8_t>(value);
+      }
+    };
+    using narrow_map = layout_tiled::layout_rtr<2, 3>::mapping<std::dextents<std::uint8_t, 2>>;
+    const narrow_map m(std::dextents<std::uint8_t, 2>(6, 9));
+    EXPECT_EQ(m.tile_grid_extents(), (std::array<std::uint8_t, 2>{3, 3}));
+    EXPECT_EQ(m.tile_grid_strides(), (std::array<std::uint8_t, 2>{18, 6}));
+    EXPECT_EQ(m.tile_grid_offset(custom_tile_idx{2}, std::int16_t{1}), std::uint8_t{42});
+    EXPECT_EQ(m.tile_grid_offset(std::uint8_t{2}, std::uint8_t{1}), m(4, 3));
+
+    const narrow_map empty(std::dextents<std::uint8_t, 2>(0, 9));
+    EXPECT_EQ(empty.tile_grid_extents(), (std::array<std::uint8_t, 2>{0, 3}));
+    EXPECT_EQ(empty.tile_grid_strides(), (std::array<std::uint8_t, 2>{18, 6}));
+  }
+}

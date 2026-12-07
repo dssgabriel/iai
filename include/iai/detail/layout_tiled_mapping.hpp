@@ -83,6 +83,16 @@ struct layout_tiled_mapping_traits<Mapping> : known_layout_tiled_layout<typename
   using mapping_type = Mapping;
   using extents_type = typename mapping_type::extents_type;
   using layout_type  = typename mapping_type::layout_type;
+
+  static constexpr bool has_linear_fast_dim                           = mapping_type::has_linear_fast_dim();
+  static constexpr std::size_t fast_dim                               = mapping_type::fast_dim();
+  static constexpr std::array<bool, extents_type::rank()> linear_axes = mapping_type::linear_axes();
+
+  template <std::size_t Dim>
+  static constexpr bool is_axis_linear = mapping_type::template is_axis_linear<Dim>();
+
+  template <std::size_t Dim>
+  static constexpr bool is_axis_boundary_continuous = mapping_type::template is_axis_boundary_continuous<Dim>();
 };
 
 template <class Mapping>
