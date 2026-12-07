@@ -24,6 +24,17 @@ endif()
 foreach(bench ${ALL_BENCHMARKS})
   add_executable(layout_tiled.benchmarks.${bench})
   target_sources(layout_tiled.benchmarks.${bench} PRIVATE ${bench}.cpp)
+  if(bench STREQUAL "stencil_3d")
+    target_sources(
+      layout_tiled.benchmarks.${bench}
+      PRIVATE
+        stencil_3d_asymmetric.cpp
+        stencil_3d_box.cpp
+        stencil_3d_nonlinear.cpp
+        stencil_3d_star_r1.cpp
+        stencil_3d_star_r8.cpp
+    )
+  endif()
   if(bench STREQUAL "gemm")
     set(IAI_BENCH_GEMM_TILE_I 64 CACHE STRING "GEMM tiled-layout extent on the I axis")
     set(IAI_BENCH_GEMM_TILE_J 32 CACHE STRING "GEMM tiled-layout extent on the J axis")

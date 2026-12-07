@@ -19,11 +19,9 @@
 #include <iostream>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
 #include <fmt/core.h>
-#include <iai/detail/native_tiled_reduce_policy.hpp>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
@@ -185,37 +183,77 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   }
 }
 
-template <
-  iai::detail::native_tiled_reduction_override Override = iai::detail::native_tiled_reduction_override::automatic,
-  class MdSpanA,
-  class MdSpanB,
-  class MdSpanC>
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+template <size_t TM, size_t TN, size_t TO, class MdSpanA, class MdSpanB, class MdSpanC>
   requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
-auto layout_aware_reduce(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+auto submdspan_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+  static_assert(std::is_same_v<typename MdSpanA::layout_type, layout_tiled::layout_rtr<TM, TO>>);
+  static_assert(std::is_same_v<typename MdSpanB::layout_type, layout_tiled::layout_rtr<TO, TN>>);
+  static_assert(std::is_same_v<typename MdSpanC::layout_type, layout_tiled::layout_rtr<TM, TN>>);
+
   assert(A.extent(1) == B.extent(0));
   assert(A.extent(0) == C.extent(0));
   assert(B.extent(1) == C.extent(1));
 
-  constexpr size_t I = 0;
-  constexpr size_t J = 1;
-  constexpr size_t K = 2;
-  auto output        = iai::out<I, J>(C, Type{0});
-  auto lhs           = iai::in<I, K>(A);
-  auto rhs           = iai::in<K, J>(B);
-  if constexpr (Override == iai::detail::native_tiled_reduction_override::automatic) {
-    iai::md_reduce<K>(output, lhs, rhs, [](auto& result, auto lhs_value, auto rhs_value) -> void {
-      result += lhs_value * rhs_value;
-    });
-  } else {
-    auto updater = [](auto& result, auto lhs_value, auto rhs_value) -> void {
-      result += lhs_value * rhs_value;
-    };
-    auto arguments = std::forward_as_tuple(output, lhs, rhs, updater);
-    iai::detail::dispatch_native_tiled_reduce<iai::detail::axis_list<K>, Override>(
-      arguments,
-      std::index_sequence<0, 1>{}
-    );
+  const size_t M = A.extent(0);
+  const size_t N = B.extent(1);
+  const size_t O = A.extent(1);
+
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (size_t x = 0; x < M; x += TM) {
+    const size_t tx = std::min(TM, M - x);
+    for (size_t y = 0; y < N; y += TN) {
+      const size_t ty = std::min(TN, N - y);
+      auto tC         = std::submdspan(C, std::pair{x, x + tx}, std::pair{y, y + ty});
+      for (size_t i = 0; i < tx; ++i) {
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+        for (size_t j = 0; j < ty; ++j) {
+          tC[i, j] = 0.0;
+        }
+      }
+      for (size_t z = 0; z < O; z += TO) {
+        const size_t tz = std::min(TO, O - z);
+        const auto tA   = std::submdspan(A, std::pair{x, x + tx}, std::pair{z, z + tz});
+        const auto tB   = std::submdspan(B, std::pair{z, z + tz}, std::pair{y, y + ty});
+        for (size_t i = 0; i < tx; ++i) {
+          for (size_t k = 0; k < tz; ++k) {
+            const Type a = tA[i, k];
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+            for (size_t j = 0; j < ty; ++j) {
+              tC[i, j] += a * tB[k, j];
+            }
+          }
+        }
+      }
+    }
   }
+}
+#endif
+
+template <class MdSpanA, class MdSpanB, class MdSpanC>
+  requires IsMdSpan2D<MdSpanA> && IsMdSpan2D<MdSpanB> && IsMdSpan2D<MdSpanC>
+auto iai_md_reduce(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+  assert(A.extent(1) == B.extent(0));
+  assert(A.extent(0) == C.extent(0));
+  assert(B.extent(1) == C.extent(1));
+
+  enum Axes : size_t {
+    I,
+    J,
+    K
+  };
+  auto output = iai::out<I, J>(C, Type{0});
+  auto lhs    = iai::in<I, K>(A);
+  auto rhs    = iai::in<K, J>(B);
+  iai::md_reduce<K>(output, lhs, rhs, [](auto& result, auto lhs_value, auto rhs_value) -> void {
+    result += lhs_value * rhs_value;
+  });
 }
 
 #if defined(IAI_BENCH_ENABLE_BLAS)
@@ -336,21 +374,13 @@ auto run_bench(const Config& cfg) -> int {
   loop_blocked_tiled<TILE_I, TILE_J, TILE_K>(mtrA, mtrB, mtrC);
   failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC), "LB-RTR", big_o));
 
-  layout_aware_reduce(mtrA, mtrB, mtrC);
-  failed = failed || (0 != check_elements(mtrC, "IAI-AUTO"));
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  submdspan_tiled<TILE_I, TILE_J, TILE_K>(mtrA, mtrB, mtrC);
+  failed = failed || (0 != check_elements(mtrC, "SUB-RTR"));
+#endif
 
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(mtrA, mtrB, mtrC);
-  failed = failed || (0 != check_elements(mtrC, "IAI-COMPLETE"));
-
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-    mtrA,
-    mtrB,
-    mtrC
-  );
-  failed = failed || (0 != check_elements(mtrC, "IAI-BLOCKED"));
-
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_staged_fragment>(mtrA, mtrB, mtrC);
-  failed = failed || (0 != check_elements(mtrC, "IAI-STAGED"));
+  iai_md_reduce(mtrA, mtrB, mtrC);
+  failed = failed || (0 != check_elements(mtrC, "IAI-RTR"));
 
   return failed ? 1 : 0;
 #else
@@ -390,27 +420,13 @@ auto run_bench(const Config& cfg) -> int {
   if (selected("dt")) {
     bs.run("LB-RTR", [&]() -> void { loop_blocked_tiled<TILE_I, TILE_J, TILE_K>(mtrA, mtrB, mtrC); });
   }
-  if (selected("iai-auto") || cfg.implementation_ == "reduce") {
-    bs.run("IAI-AUTO-RTR", [&]() -> void { layout_aware_reduce(mtrA, mtrB, mtrC); });
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  if (selected("sub-rtr")) {
+    bs.run("SUB-RTR", [&]() -> void { submdspan_tiled<TILE_I, TILE_J, TILE_K>(mtrA, mtrB, mtrC); });
   }
-  if (selected("iai-complete")) {
-    bs.run("IAI-COMPLETE-RTR", [&]() -> void {
-      layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(mtrA, mtrB, mtrC);
-    });
-  }
-  if (selected("iai-blocked")) {
-    bs.run("IAI-BLOCKED-RTR", [&]() -> void {
-      layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-        mtrA,
-        mtrB,
-        mtrC
-      );
-    });
-  }
-  if (selected("iai-staged")) {
-    bs.run("IAI-STAGED-RTR", [&]() -> void {
-      layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_staged_fragment>(mtrA, mtrB, mtrC);
-    });
+#endif
+  if (selected("iai") || cfg.implementation_ == "reduce") {
+    bs.run("IAI-RTR", [&]() -> void { iai_md_reduce(mtrA, mtrB, mtrC); });
   }
 
   bs.render(ankerl::nanobench::templates::csv(), *out_stream);
@@ -427,8 +443,7 @@ auto main(int argc, char* argv[]) -> int {
                                 "Usage: layout_tiled.benchmarks.gemm [OPTIONS]\n\n"
                                 "Options:\n"
                                 "  -n, --size <SIZE>             Matrix size [default: 512]\n"
-                                "  -i, --implementation <NAME>   Run one of: naive, lb, dt, iai-auto, iai-complete, "
-                                "iai-blocked, iai-staged, blas\n"
+                                "  -i, --implementation <NAME>   Run one of: naive, lb, dt, sub-rtr, iai, blas\n"
                                 "  -o, --output <FILENAME>       Output file name\n"
                                 "  -h, --help                    Show this help\n";
 
@@ -454,9 +469,8 @@ auto main(int argc, char* argv[]) -> int {
     case 'i':
       cfg.implementation_ = optarg;
       if (cfg.implementation_ != "naive" && cfg.implementation_ != "lb" && cfg.implementation_ != "dt"
-          && cfg.implementation_ != "reduce" && cfg.implementation_ != "iai-auto"
-          && cfg.implementation_ != "iai-complete" && cfg.implementation_ != "iai-blocked"
-          && cfg.implementation_ != "iai-staged" && cfg.implementation_ != "blas") {
+          && cfg.implementation_ != "sub-rtr" && cfg.implementation_ != "reduce" && cfg.implementation_ != "iai"
+          && cfg.implementation_ != "blas") {
         fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
         return 1;
       }

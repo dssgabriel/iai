@@ -17,12 +17,10 @@
 #include <fstream>
 #include <iostream>
 #include <string>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
 #include <fmt/core.h>
-#include <iai/detail/native_tiled_reduce_policy.hpp>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
@@ -240,40 +238,90 @@ auto loop_blocked_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
   }
 }
 
-template <
-  iai::detail::native_tiled_reduction_override Override = iai::detail::native_tiled_reduction_override::automatic,
-  class MdSpanA,
-  class MdSpanB,
-  class MdSpanC>
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+template <size_t TB, size_t TM, size_t TN, size_t TK, class MdSpanA, class MdSpanB, class MdSpanC>
   requires IsMdSpan3D<MdSpanA> && IsMdSpan3D<MdSpanB> && IsMdSpan3D<MdSpanC>
-auto layout_aware_reduce(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+auto submdspan_tiled(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+  static_assert(std::is_same_v<typename MdSpanA::layout_type, layout_tiled::layout_rtr<TB, TM, TK>>);
+  static_assert(std::is_same_v<typename MdSpanB::layout_type, layout_tiled::layout_rtr<TB, TK, TN>>);
+  static_assert(std::is_same_v<typename MdSpanC::layout_type, layout_tiled::layout_rtr<TB, TM, TN>>);
+
   assert(A.extent(0) == B.extent(0));
   assert(A.extent(0) == C.extent(0));
   assert(A.extent(1) == C.extent(1));
   assert(A.extent(2) == B.extent(1));
   assert(B.extent(2) == C.extent(2));
 
-  constexpr size_t Batch = 0;
-  constexpr size_t I     = 1;
-  constexpr size_t J     = 2;
-  constexpr size_t K     = 3;
-  auto output            = iai::out<Batch, I, J>(C, Type{0});
-  auto lhs               = iai::in<Batch, I, K>(A);
-  auto rhs               = iai::in<Batch, K, J>(B);
-  if constexpr (Override == iai::detail::native_tiled_reduction_override::automatic) {
-    iai::md_reduce<K>(output, lhs, rhs, [](auto& result, auto lhs_value, auto rhs_value) -> void {
-      result += lhs_value * rhs_value;
-    });
-  } else {
-    auto updater = [](auto& result, auto lhs_value, auto rhs_value) -> void {
-      result += lhs_value * rhs_value;
-    };
-    auto arguments = std::forward_as_tuple(output, lhs, rhs, updater);
-    iai::detail::dispatch_native_tiled_reduce<iai::detail::axis_list<K>, Override>(
-      arguments,
-      std::index_sequence<0, 1>{}
-    );
+  const size_t NB = C.extent(0);
+  const size_t M  = C.extent(1);
+  const size_t N  = C.extent(2);
+  const size_t K  = A.extent(2);
+
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp parallel for collapse(3) schedule(static)
+#endif
+  for (size_t bb = 0; bb < NB; bb += TB) {
+    for (size_t x = 0; x < M; x += TM) {
+      for (size_t y = 0; y < N; y += TN) {
+        const size_t tb = std::min(TB, NB - bb);
+        const size_t tx = std::min(TM, M - x);
+        const size_t ty = std::min(TN, N - y);
+        auto tC         = std::submdspan(C, std::pair{bb, bb + tb}, std::pair{x, x + tx}, std::pair{y, y + ty});
+        for (size_t b = 0; b < tb; ++b) {
+          for (size_t i = 0; i < tx; ++i) {
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+            for (size_t j = 0; j < ty; ++j) {
+              tC[b, i, j] = 0.0;
+            }
+          }
+        }
+        for (size_t z = 0; z < K; z += TK) {
+          const size_t tz = std::min(TK, K - z);
+          const auto tA   = std::submdspan(A, std::pair{bb, bb + tb}, std::pair{x, x + tx}, std::pair{z, z + tz});
+          const auto tB   = std::submdspan(B, std::pair{bb, bb + tb}, std::pair{z, z + tz}, std::pair{y, y + ty});
+          for (size_t b = 0; b < tb; ++b) {
+            for (size_t i = 0; i < tx; ++i) {
+              for (size_t k = 0; k < tz; ++k) {
+                const Type a = tA[b, i, k];
+#if defined(IAI_BENCH_ENABLE_OMP)
+#pragma omp simd
+#endif
+                for (size_t j = 0; j < ty; ++j) {
+                  tC[b, i, j] += a * tB[b, k, j];
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
+}
+#endif
+
+template <class MdSpanA, class MdSpanB, class MdSpanC>
+  requires IsMdSpan3D<MdSpanA> && IsMdSpan3D<MdSpanB> && IsMdSpan3D<MdSpanC>
+auto iai_md_reduce(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
+  assert(A.extent(0) == B.extent(0));
+  assert(A.extent(0) == C.extent(0));
+  assert(A.extent(1) == C.extent(1));
+  assert(A.extent(2) == B.extent(1));
+  assert(B.extent(2) == C.extent(2));
+
+  enum Axes : size_t {
+    Batch,
+    I,
+    J,
+    K
+  };
+  auto output = iai::out<Batch, I, J>(C, Type{0});
+  auto lhs    = iai::in<Batch, I, K>(A);
+  auto rhs    = iai::in<Batch, K, J>(B);
+  iai::md_reduce<K>(output, lhs, rhs, [](auto& result, auto lhs_value, auto rhs_value) -> void {
+    result += lhs_value * rhs_value;
+  });
 }
 
 auto run_l1_bench(const Config& cfg) -> int {
@@ -313,20 +361,12 @@ auto run_l1_bench(const Config& cfg) -> int {
   failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mrC), "LB-R-L1", tol));
   loop_blocked_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1);
   failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "LB-RTR-L1", tol));
-  layout_aware_reduce(mtrA_l1, mtrB_l1, mtrC_l1);
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-AUTO-RTR-L1", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(
-    mtrA_l1,
-    mtrB_l1,
-    mtrC_l1
-  );
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-COMPLETE-RTR-L1", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-    mtrA_l1,
-    mtrB_l1,
-    mtrC_l1
-  );
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-BLOCKED-RTR-L1", tol));
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  submdspan_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "SUB-RTR-L1", tol));
+#endif
+  iai_md_reduce(mtrA_l1, mtrB_l1, mtrC_l1);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-RTR-L1", tol));
   return failed ? 1 : 0;
 #else
   ankerl::nanobench::Bench bs;
@@ -341,21 +381,10 @@ auto run_l1_bench(const Config& cfg) -> int {
 
   bs.run("LB-R-L1", [&]() -> void { loop_blocked<L1_TB, L1_TM, L1_TN, L1_TK>(mrA, mrB, mrC); });
   bs.run("LB-RTR-L1", [&]() -> void { loop_blocked_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1); });
-  bs.run("IAI-AUTO-RTR-L1", [&]() -> void { layout_aware_reduce(mtrA_l1, mtrB_l1, mtrC_l1); });
-  bs.run("IAI-COMPLETE-RTR-L1", [&]() -> void {
-    layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(
-      mtrA_l1,
-      mtrB_l1,
-      mtrC_l1
-    );
-  });
-  bs.run("IAI-BLOCKED-RTR-L1", [&]() -> void {
-    layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-      mtrA_l1,
-      mtrB_l1,
-      mtrC_l1
-    );
-  });
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  bs.run("SUB-RTR-L1", [&]() -> void { submdspan_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1); });
+#endif
+  bs.run("IAI-RTR-L1", [&]() -> void { iai_md_reduce(mtrA_l1, mtrB_l1, mtrC_l1); });
 
   std::ostream* out_stream = &std::cout;
   std::ofstream file_stream;
@@ -465,6 +494,10 @@ auto run_bench(const Config& cfg) -> int {
 
   loop_blocked_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1);
   failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "LB-RTR-L1", tol));
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  submdspan_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "SUB-RTR-L1", tol));
+#endif
   loop_blocked_tiled<L2_TB, L2_TM, L2_TN, L2_TK>(mtrA_l2, mtrB_l2, mtrC_l2);
   failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "LB-RTR-L2", tol));
   loop_blocked_tiled<RECT_TB, RECT_TM, RECT_TN, RECT_TK>(mtrA_rect, mtrB_rect, mtrC_rect);
@@ -472,69 +505,21 @@ auto run_bench(const Config& cfg) -> int {
   loop_blocked_tiled<BATCH_TB, BATCH_TM, BATCH_TN, BATCH_TK>(mtrA_batch, mtrB_batch, mtrC_batch);
   failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_batch), "LB-RTR-BATCH1", tol));
 
-  layout_aware_reduce(mtrA_l1, mtrB_l1, mtrC_l1);
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-AUTO-RTR-L1", tol));
-  layout_aware_reduce(mtrA_l2, mtrB_l2, mtrC_l2);
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "IAI-AUTO-RTR-L2", tol));
-  layout_aware_reduce(mtrA_rect, mtrB_rect, mtrC_rect);
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_rect), "IAI-AUTO-RTR-RECT", tol));
-  layout_aware_reduce(mtrA_batch, mtrB_batch, mtrC_batch);
-  failed
-    = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_batch), "IAI-AUTO-RTR-BATCH1", tol));
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  submdspan_tiled<L2_TB, L2_TM, L2_TN, L2_TK>(mtrA_l2, mtrB_l2, mtrC_l2);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "SUB-RTR-L2", tol));
+  submdspan_tiled<BATCH_TB, BATCH_TM, BATCH_TN, BATCH_TK>(mtrA_batch, mtrB_batch, mtrC_batch);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_batch), "SUB-RTR-BATCH1", tol));
+#endif
 
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(
-    mtrA_l1,
-    mtrB_l1,
-    mtrC_l1
-  );
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-COMPLETE-RTR-L1", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(
-    mtrA_l2,
-    mtrB_l2,
-    mtrC_l2
-  );
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "IAI-COMPLETE-RTR-L2", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(
-    mtrA_rect,
-    mtrB_rect,
-    mtrC_rect
-  );
-  failed
-    = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_rect), "IAI-COMPLETE-RTR-RECT", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_complete_fragment>(
-    mtrA_batch,
-    mtrB_batch,
-    mtrC_batch
-  );
-  failed = failed
-           || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_batch), "IAI-COMPLETE-RTR-BATCH1", tol));
-
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-    mtrA_l1,
-    mtrB_l1,
-    mtrC_l1
-  );
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-BLOCKED-RTR-L1", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-    mtrA_l2,
-    mtrB_l2,
-    mtrC_l2
-  );
-  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "IAI-BLOCKED-RTR-L2", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-    mtrA_rect,
-    mtrB_rect,
-    mtrC_rect
-  );
-  failed
-    = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_rect), "IAI-BLOCKED-RTR-RECT", tol));
-  layout_aware_reduce<iai::detail::native_tiled_reduction_override::force_reduction_blocked_fragment>(
-    mtrA_batch,
-    mtrB_batch,
-    mtrC_batch
-  );
-  failed = failed
-           || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_batch), "IAI-BLOCKED-RTR-BATCH1", tol));
+  iai_md_reduce(mtrA_l1, mtrB_l1, mtrC_l1);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l1), "IAI-RTR-L1", tol));
+  iai_md_reduce(mtrA_l2, mtrB_l2, mtrC_l2);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_l2), "IAI-RTR-L2", tol));
+  iai_md_reduce(mtrA_rect, mtrB_rect, mtrC_rect);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_rect), "IAI-RTR-RECT", tol));
+  iai_md_reduce(mtrA_batch, mtrB_batch, mtrC_batch);
+  failed = failed || (0 != benchmark_utils::check(ref, benchmark_utils::l2_norm(mtrC_batch), "IAI-RTR-BATCH1", tol));
 
   return failed ? 1 : 0;
 #else
@@ -560,12 +545,21 @@ auto run_bench(const Config& cfg) -> int {
   bs.run("LB-R-L1", [&]() -> void { loop_blocked<L1_TB, L1_TM, L1_TN, L1_TK>(mrA, mrB, mrC); });
   bs.run("LB-R-L2", [&]() -> void { loop_blocked<L2_TB, L2_TM, L2_TN, L2_TK>(mrA, mrB, mrC); });
   bs.run("LB-RTR-L1", [&]() -> void { loop_blocked_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1); });
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  bs.run("SUB-RTR-L1", [&]() -> void { submdspan_tiled<L1_TB, L1_TM, L1_TN, L1_TK>(mtrA_l1, mtrB_l1, mtrC_l1); });
+#endif
   bs.run("LB-RTR-L2", [&]() -> void { loop_blocked_tiled<L2_TB, L2_TM, L2_TN, L2_TK>(mtrA_l2, mtrB_l2, mtrC_l2); });
   bs.run("LB-RTR-BATCH1", [&]() -> void {
     loop_blocked_tiled<BATCH_TB, BATCH_TM, BATCH_TN, BATCH_TK>(mtrA_batch, mtrB_batch, mtrC_batch);
   });
-  bs.run("IAI-AUTO-RTR-L2", [&]() -> void { layout_aware_reduce(mtrA_l2, mtrB_l2, mtrC_l2); });
-  bs.run("IAI-AUTO-RTR-BATCH1", [&]() -> void { layout_aware_reduce(mtrA_batch, mtrB_batch, mtrC_batch); });
+#if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
+  bs.run("SUB-RTR-L2", [&]() -> void { submdspan_tiled<L2_TB, L2_TM, L2_TN, L2_TK>(mtrA_l2, mtrB_l2, mtrC_l2); });
+  bs.run("SUB-RTR-BATCH1", [&]() -> void {
+    submdspan_tiled<BATCH_TB, BATCH_TM, BATCH_TN, BATCH_TK>(mtrA_batch, mtrB_batch, mtrC_batch);
+  });
+#endif
+  bs.run("IAI-RTR-L2", [&]() -> void { iai_md_reduce(mtrA_l2, mtrB_l2, mtrC_l2); });
+  bs.run("IAI-RTR-BATCH1", [&]() -> void { iai_md_reduce(mtrA_batch, mtrB_batch, mtrC_batch); });
 
   bs.render(ankerl::nanobench::templates::csv(), *out_stream);
   file_stream.close();
