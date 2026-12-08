@@ -7,10 +7,10 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <limits>
+#include <print>
 #include <string_view>
-
-#include <fmt/core.h>
 
 #include "stencil_3d_common.hpp"
 
@@ -55,7 +55,7 @@ auto main(int argc, char* argv[]) -> int {
       const std::string_view argument(optarg);
       const auto [end, error] = std::from_chars(argument.data(), argument.data() + argument.size(), value);
       if (error != std::errc{} || end != argument.data() + argument.size() || value == 0) {
-        fmt::println(stderr, "error: -{} requires a positive integer", static_cast<char>(opt));
+        std::println(stderr, "error: -{} requires a positive integer", static_cast<char>(opt));
         return 1;
       }
       break;
@@ -70,15 +70,15 @@ auto main(int argc, char* argv[]) -> int {
       cfg.output_ = optarg;
       break;
     case 'h':
-      fmt::print("{}", help);
+      std::print("{}", help);
       return 0;
     default:
-      fmt::print(stderr, "{}", help);
+      std::print(stderr, "{}", help);
       return 1;
     }
   }
   if (cfg.pattern_ != "star" && cfg.pattern_ != "box" && cfg.pattern_ != "asymmetric" && cfg.pattern_ != "nonlinear") {
-    fmt::println(stderr, "error: unknown pattern '{}'", cfg.pattern_);
+    std::println(stderr, "error: unknown pattern '{}'", cfg.pattern_);
     return 1;
   }
   if (cfg.pattern_ != "star" && !radius_set) {
@@ -88,7 +88,7 @@ auto main(int argc, char* argv[]) -> int {
       || cfg.n_ % TILE_L2 != 0 || cfg.d_ > (cfg.n_ - 1) / (2 * radius)
       || cfg.n_ > std::numeric_limits<size_t>::max() / sizeof(Type) / cfg.n_ / cfg.n_
       || cfg.n_ > static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max())) {
-    fmt::println(
+    std::println(
       stderr,
       "error: require radius 1 or 8, representable size divisible by 32, and 2*radius*delta < size"
     );

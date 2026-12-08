@@ -136,8 +136,6 @@ if(IAI_BUILD_TESTS)
 endif()
 
 if(IAI_BUILD_EXAMPLES)
-  FetchContent_Declare(fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 11.1.4)
-  FetchContent_MakeAvailable(fmt)
   add_subdirectory(examples)
 endif()
 
@@ -149,10 +147,6 @@ if(IAI_BUILD_BENCHMARKS)
     GIT_TAG origin/feature/cache-perf-events
     GIT_SHALLOW TRUE
   )
-  FetchContent_Declare(fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 11.1.4)
-  FetchContent_MakeAvailable(
-    nanobench
-    fmt
-  )
+  FetchContent_MakeAvailable(nanobench)
   add_subdirectory(benchmarks)
 endif()

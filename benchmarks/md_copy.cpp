@@ -10,8 +10,10 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <exception>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -20,11 +22,11 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <print>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include <fmt/core.h>
 #include <iai/md_copy.hpp>
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
@@ -358,12 +360,12 @@ auto render_bench(ankerl::nanobench::Bench& bs, const Config& cfg) -> int {
   }
   std::ofstream stream(cfg.output_, std::ios::app | std::ios::binary);
   if (!stream) {
-    fmt::println(stderr, "error: cannot open output file '{}'", cfg.output_);
+    std::println(stderr, "error: cannot open output file '{}'", cfg.output_);
     return 1;
   }
   bs.render(ankerl::nanobench::templates::csv(), stream);
   if (!stream) {
-    fmt::println(stderr, "error: cannot write output file '{}'", cfg.output_);
+    std::println(stderr, "error: cannot write output file '{}'", cfg.output_);
     return 1;
   }
   return 0;
@@ -392,7 +394,7 @@ auto bench_dense(const Config& cfg) -> int {
   const auto M = static_cast<size_t>(cfg.rows_);
   const auto N = static_cast<size_t>(cfg.cols_);
   if (M % GEMM_TI != 0 || N % GEMM_TJ != 0) {
-    fmt::println(stderr, "error(dense): rows must be multiple of {} and cols multiple of {}", GEMM_TI, GEMM_TJ);
+    std::println(stderr, "error(dense): rows must be multiple of {} and cols multiple of {}", GEMM_TI, GEMM_TJ);
     return 1;
   }
 
@@ -424,13 +426,13 @@ auto bench_dense(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (dst[i, j] != src_r[i, j]) {
-          fmt::println(stderr, "error(dense/{}): [{},{}] mismatch", label, i, j);
+          std::println(stderr, "error(dense/{}): [{},{}] mismatch", label, i, j);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "dense/{}: passed ({}x{})", label, M, N);
+    std::println(stderr, "dense/{}: passed ({}x{})", label, M, N);
   };
   test("STREAM-COPY", dst_r, [&]() -> void { stream_copy(dst_r.data_handle(), src_r.data_handle(), total); });
   test("MEMCPY", dst_r, [&]() -> void { bulk_memcpy_baseline(dst_r.data_handle(), src_r.data_handle(), total); });
@@ -441,7 +443,7 @@ auto bench_dense(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs                   = make_bench(fmt::format("dense {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
+  auto bs                   = make_bench(std::format("dense {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
   const auto run            = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -465,7 +467,7 @@ auto bench_pack2d(const Config& cfg) -> int {
   const auto M = static_cast<size_t>(cfg.rows_);
   const auto N = static_cast<size_t>(cfg.cols_);
   if (M % GEMM_TI != 0 || N % GEMM_TJ != 0) {
-    fmt::println(stderr, "error(pack2d): rows must be multiple of {} and cols multiple of {}", GEMM_TI, GEMM_TJ);
+    std::println(stderr, "error(pack2d): rows must be multiple of {} and cols multiple of {}", GEMM_TI, GEMM_TJ);
     return 1;
   }
 
@@ -497,13 +499,13 @@ auto bench_pack2d(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (dst[i, j] != src_r[i, j]) {
-          fmt::println(stderr, "error(pack2d/{}): [{},{}] mismatch", label, i, j);
+          std::println(stderr, "error(pack2d/{}): [{},{}] mismatch", label, i, j);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "pack2d/{}: passed ({}x{})", label, M, N);
+    std::println(stderr, "pack2d/{}: passed ({}x{})", label, M, N);
   };
   test("STREAM-COPY", dst_r, [&]() -> void { stream_copy(dst_r.data_handle(), src_r.data_handle(), total); });
   test("N-PACK", dst_t, [&]() -> void { naive_copy_2d(dst_t, src_r); });
@@ -515,7 +517,7 @@ auto bench_pack2d(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs                   = make_bench(fmt::format("pack2d {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
+  auto bs                   = make_bench(std::format("pack2d {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
   const auto run            = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -539,7 +541,7 @@ auto bench_pack2d(const Config& cfg) -> int {
 auto bench_pack3d(const Config& cfg) -> int {
   const auto D = static_cast<size_t>(cfg.n3d_);
   if (D % STEN_T2 != 0) {
-    fmt::println(stderr, "error(pack3d): n3d must be multiple of {}", STEN_T2);
+    std::println(stderr, "error(pack3d): n3d must be multiple of {}", STEN_T2);
     return 1;
   }
 
@@ -574,14 +576,14 @@ auto bench_pack3d(const Config& cfg) -> int {
       for (size_t j = 0; j < D; ++j) {
         for (size_t k = 0; k < D; ++k) {
           if (dst[i, j, k] != src_r[i, j, k]) {
-            fmt::println(stderr, "error(pack3d/{}): [{},{},{}] mismatch", label, i, j, k);
+            std::println(stderr, "error(pack3d/{}): [{},{},{}] mismatch", label, i, j, k);
             result = 1;
             return;
           }
         }
       }
     }
-    fmt::println(stderr, "pack3d/{}: passed ({}x{}x{})", label, D, D, D);
+    std::println(stderr, "pack3d/{}: passed ({}x{}x{})", label, D, D, D);
   };
   test("STREAM-COPY", dst_r, [&]() -> void { stream_copy(dst_r.data_handle(), src_r.data_handle(), total); });
   test("N-PACK-3D", dst_t, [&]() -> void { naive_copy_3d(dst_t, src_r); });
@@ -593,7 +595,7 @@ auto bench_pack3d(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs        = make_bench(fmt::format("pack3d {}x{}x{} ({}B) {}C", D, D, D, useful_bytes, thread_count()));
+  auto bs        = make_bench(std::format("pack3d {}x{}x{} ({}B) {}C", D, D, D, useful_bytes, thread_count()));
   const auto run = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -618,7 +620,7 @@ auto bench_retile(const Config& cfg) -> int {
   const auto M = static_cast<size_t>(cfg.rows_);
   const auto N = static_cast<size_t>(cfg.cols_);
   if (M % 24 != 0 || N % 24 != 0) {
-    fmt::println(stderr, "error(retile): rows and cols must be multiples of 24");
+    std::println(stderr, "error(retile): rows and cols must be multiples of 24");
     return 1;
   }
 
@@ -653,13 +655,13 @@ auto bench_retile(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (dst[i, j] != ref[i, j]) {
-          fmt::println(stderr, "error(retile/{}): [{},{}] mismatch", label, i, j);
+          std::println(stderr, "error(retile/{}): [{},{}] mismatch", label, i, j);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "retile/{}: passed ({}x{})", label, M, N);
+    std::println(stderr, "retile/{}: passed ({}x{})", label, M, N);
   };
   test("N-8x12-TO-12x8", d128, [&]() -> void { naive_copy_2d(d128, s812); });
   test("IAI-8x12-TO-12x8", d128, [&]() -> void { iai::md_copy(d128, s812); });
@@ -668,7 +670,7 @@ auto bench_retile(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs                   = make_bench(fmt::format("retile {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
+  auto bs                   = make_bench(std::format("retile {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
   const auto run            = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -691,7 +693,7 @@ auto bench_transpose(const Config& cfg) -> int {
   const auto M = static_cast<size_t>(cfg.rows_);
   const auto N = static_cast<size_t>(cfg.cols_);
   if (M % TR_BLK != 0 || N % TR_BLK != 0) {
-    fmt::println(stderr, "error(transpose): rows and cols must be multiples of {}", TR_BLK);
+    std::println(stderr, "error(transpose): rows and cols must be multiples of {}", TR_BLK);
     return 1;
   }
 
@@ -726,13 +728,13 @@ auto bench_transpose(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (dst[j, i] != src_r[i, j]) {
-          fmt::println(stderr, "error(transpose/{}): [{},{}] mismatch", label, j, i);
+          std::println(stderr, "error(transpose/{}): [{},{}] mismatch", label, j, i);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "transpose/{}: passed ({}x{})", label, M, N);
+    std::println(stderr, "transpose/{}: passed ({}x{})", label, M, N);
   };
   test_tr("N-TR-R", dst_r, [&]() -> void { naive_transpose_2d(dst_r, src_r); });
   test_tr("HB-TR-R", dst_r, [&]() -> void { hand_blocked_transpose_2d<TR_BLK>(dst_r, src_r); });
@@ -748,17 +750,17 @@ auto bench_transpose(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (dst_l[i, j] != src_r[i, j]) {
-          fmt::println(stderr, "error(transpose/IAI-R-TO-L): [{},{}] mismatch", i, j);
+          std::println(stderr, "error(transpose/IAI-R-TO-L): [{},{}] mismatch", i, j);
           return 1;
         }
       }
     }
-    fmt::println(stderr, "transpose/IAI-R-TO-L: passed ({}x{})", M, N);
+    std::println(stderr, "transpose/IAI-R-TO-L: passed ({}x{})", M, N);
   }
   return result;
 #else
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs                   = make_bench(fmt::format("transpose {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
+  auto bs                   = make_bench(std::format("transpose {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
   const auto run            = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -782,7 +784,7 @@ auto bench_transpose(const Config& cfg) -> int {
 auto bench_perm3d(const Config& cfg) -> int {
   const auto D = static_cast<size_t>(cfg.n3d_);
   if (D % STEN_T2 != 0) {
-    fmt::println(stderr, "error(perm3d): n3d must be multiple of {}", STEN_T2);
+    std::println(stderr, "error(perm3d): n3d must be multiple of {}", STEN_T2);
     return 1;
   }
 
@@ -817,14 +819,14 @@ auto bench_perm3d(const Config& cfg) -> int {
       for (size_t j = 0; j < D; ++j) {
         for (size_t k = 0; k < D; ++k) {
           if (dst[k, i, j] != src_r[i, j, k]) {
-            fmt::println(stderr, "error(perm3d/{}): [{},{},{}] mismatch", label, k, i, j);
+            std::println(stderr, "error(perm3d/{}): [{},{},{}] mismatch", label, k, i, j);
             result = 1;
             return;
           }
         }
       }
     }
-    fmt::println(stderr, "perm3d/{}: passed ({}x{}x{})", label, D, D, D);
+    std::println(stderr, "perm3d/{}: passed ({}x{}x{})", label, D, D, D);
   };
   test("N-PERM-R", dst_r, [&]() -> void { naive_perm_3d_kij(dst_r, src_r); });
   test("HB-PERM-R", dst_r, [&]() -> void { hand_blocked_perm_3d_kij<TR_BLK>(dst_r, src_r); });
@@ -838,7 +840,7 @@ auto bench_perm3d(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs        = make_bench(fmt::format("perm3d {}x{}x{} ({}B) {}C", D, D, D, useful_bytes, thread_count()));
+  auto bs        = make_bench(std::format("perm3d {}x{}x{} ({}B) {}C", D, D, D, useful_bytes, thread_count()));
   const auto run = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -899,14 +901,14 @@ auto bench_perm4d(const Config& cfg) -> int {
         for (size_t h = 0; h < H; ++h) {
           for (size_t w = 0; w < W; ++w) {
             if (nhwc[b, h, w, c] != nchw[b, c, h, w]) {
-              fmt::println(stderr, "error(perm4d/N-NCHW-TO-NHWC): mismatch");
+              std::println(stderr, "error(perm4d/N-NCHW-TO-NHWC): mismatch");
               return 1;
             }
           }
         }
       }
     }
-    fmt::println(stderr, "perm4d/N-NCHW-TO-NHWC: passed ({}x{}x{}x{})", B, C, H, W);
+    std::println(stderr, "perm4d/N-NCHW-TO-NHWC: passed ({}x{}x{}x{})", B, C, H, W);
   }
   if (should_run_impl(cfg, "IAI-NCHW-TO-NHWC")) {
     benchmark_utils::fill_zeroes(nhwc);
@@ -916,14 +918,14 @@ auto bench_perm4d(const Config& cfg) -> int {
         for (size_t h = 0; h < H; ++h) {
           for (size_t w = 0; w < W; ++w) {
             if (nhwc[b, h, w, c] != nchw[b, c, h, w]) {
-              fmt::println(stderr, "error(perm4d/IAI-NCHW-TO-NHWC): mismatch");
+              std::println(stderr, "error(perm4d/IAI-NCHW-TO-NHWC): mismatch");
               return 1;
             }
           }
         }
       }
     }
-    fmt::println(stderr, "perm4d/IAI-NCHW-TO-NHWC: passed ({}x{}x{}x{})", B, C, H, W);
+    std::println(stderr, "perm4d/IAI-NCHW-TO-NHWC: passed ({}x{}x{}x{})", B, C, H, W);
   } else {
     naive_nchw_to_nhwc(nhwc, nchw);
   }
@@ -932,28 +934,28 @@ auto bench_perm4d(const Config& cfg) -> int {
     naive_nhwc_to_nchw(back, nhwc);
     for (size_t idx = 0; idx < total; ++idx) {
       if (back_mem.get()[idx] != nchw_mem.get()[idx]) {
-        fmt::println(stderr, "error(perm4d/N-NHWC-TO-NCHW): mismatch at {}", idx);
+        std::println(stderr, "error(perm4d/N-NHWC-TO-NCHW): mismatch at {}", idx);
         return 1;
       }
     }
-    fmt::println(stderr, "perm4d/N-NHWC-TO-NCHW: passed ({}x{}x{}x{})", B, C, H, W);
+    std::println(stderr, "perm4d/N-NHWC-TO-NCHW: passed ({}x{}x{}x{})", B, C, H, W);
   }
   if (should_run_impl(cfg, "IAI-NHWC-TO-NCHW")) {
     benchmark_utils::fill_zeroes(back);
     iai::md_copy(iai::out<AX_B, AX_C, AX_H, AX_W>(back), iai::in<AX_B, AX_H, AX_W, AX_C>(nhwc));
     for (size_t idx = 0; idx < total; ++idx) {
       if (back_mem.get()[idx] != nchw_mem.get()[idx]) {
-        fmt::println(stderr, "error(perm4d/IAI-NHWC-TO-NCHW): mismatch at {}", idx);
+        std::println(stderr, "error(perm4d/IAI-NHWC-TO-NCHW): mismatch at {}", idx);
         return 1;
       }
     }
-    fmt::println(stderr, "perm4d/IAI-NHWC-TO-NCHW: passed ({}x{}x{}x{})", B, C, H, W);
+    std::println(stderr, "perm4d/IAI-NHWC-TO-NCHW: passed ({}x{}x{}x{})", B, C, H, W);
   }
   return result;
 #else
   naive_nchw_to_nhwc(nhwc, nchw);
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs        = make_bench(fmt::format("perm4d {}x{}x{}x{} ({}B) {}C", B, C, H, W, useful_bytes, thread_count()));
+  auto bs        = make_bench(std::format("perm4d {}x{}x{}x{} ({}B) {}C", B, C, H, W, useful_bytes, thread_count()));
   const auto run = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -980,7 +982,7 @@ auto bench_perm4d(const Config& cfg) -> int {
 auto bench_halo3d(const Config& cfg) -> int {
   const auto D = static_cast<size_t>(cfg.n3d_);
   if (D < 4 || D % STEN_T2 != 0) {
-    fmt::println(stderr, "error(halo3d): n3d must be >= 4 and multiple of {}", STEN_T2);
+    std::println(stderr, "error(halo3d): n3d must be >= 4 and multiple of {}", STEN_T2);
     return 1;
   }
 
@@ -1020,14 +1022,14 @@ auto bench_halo3d(const Config& cfg) -> int {
       for (size_t j = 0; j < inner; ++j) {
         for (size_t k = 0; k < inner; ++k) {
           if (dst_i[i, j, k] != src_r[i + 1, j + 1, k + 1]) {
-            fmt::println(stderr, "error(halo3d/{}): [{},{},{}] mismatch", label, i, j, k);
+            std::println(stderr, "error(halo3d/{}): [{},{},{}] mismatch", label, i, j, k);
             result = 1;
             return;
           }
         }
       }
     }
-    fmt::println(stderr, "halo3d/{}: passed ({}x{}x{})", label, inner, inner, inner);
+    std::println(stderr, "halo3d/{}: passed ({}x{}x{})", label, inner, inner, inner);
   };
   test("N-SUB-INTERIOR", [&]() -> void { naive_copy_3d(dst_i, sub_src); });
   test("IAI-SUB-INTERIOR", [&]() -> void { iai::md_copy(dst_i, sub_src); });
@@ -1042,18 +1044,18 @@ auto bench_halo3d(const Config& cfg) -> int {
     for (size_t i = 0; i < inner; ++i) {
       for (size_t j = 0; j < inner; ++j) {
         if (dst_face[i, j] != src_r[i + 1, j + 1, 1]) {
-          fmt::println(stderr, "error(halo3d/IAI-SUB-FACE): [{},{}] mismatch", i, j);
+          std::println(stderr, "error(halo3d/IAI-SUB-FACE): [{},{}] mismatch", i, j);
           return 1;
         }
       }
     }
-    fmt::println(stderr, "halo3d/IAI-SUB-FACE: passed ({}x{})", inner, inner);
+    std::println(stderr, "halo3d/IAI-SUB-FACE: passed ({}x{})", inner, inner);
   }
   return result;
 #else
   naive_copy_3d(tmp_i, sub_src);
   const size_t useful_bytes = 2 * in_sz * sizeof(Type);
-  auto bs = make_bench(fmt::format("halo3d {}x{}x{} ({}B) {}C", inner, inner, inner, useful_bytes, thread_count()));
+  auto bs = make_bench(std::format("halo3d {}x{}x{} ({}B) {}C", inner, inner, inner, useful_bytes, thread_count()));
   const auto run = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -1135,7 +1137,7 @@ auto main(int argc, char* argv[]) -> int {
         std::uint64_t parsed    = 0;
         const auto [end, error] = std::from_chars(argument.data(), argument.data() + argument.size(), parsed);
         if (error != std::errc{} || end != argument.data() + argument.size() || parsed == 0) {
-          fmt::println(stderr, "error: -{} requires a positive integer (got '{}')", static_cast<char>(opt), argument);
+          std::println(stderr, "error: -{} requires a positive integer (got '{}')", static_cast<char>(opt), argument);
           return 1;
         }
         if (opt == 'n') {
@@ -1161,20 +1163,20 @@ auto main(int argc, char* argv[]) -> int {
         cfg.output_ = optarg;
         break;
       case 'h':
-        fmt::print("{}", help);
+        std::print("{}", help);
         return 0;
       default:
-        fmt::print(stderr, "{}", help);
+        std::print(stderr, "{}", help);
         return 1;
       }
     }
     if (optind != argc) {
-      fmt::print(stderr, "{}", help);
+      std::print(stderr, "{}", help);
       return 1;
     }
     return run_all(cfg);
   } catch (const std::exception& e) {
-    fmt::println(stderr, "error: {}", e.what());
+    std::println(stderr, "error: {}", e.what());
     return 1;
   }
 }

@@ -10,6 +10,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -18,12 +20,12 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <print>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
 
-#include <fmt/core.h>
 #include <iai/stencil.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
@@ -340,7 +342,7 @@ auto run_bench(const Config& cfg) -> int {
     "IAI-SUBU-RTR-L2"
   };
   if (cfg.implementation_ != "all" && std::ranges::find(labels, cfg.implementation_) == labels.end()) {
-    fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
+    std::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
     return 1;
   }
 
@@ -417,21 +419,21 @@ auto run_bench(const Config& cfg) -> int {
     for (size_t i = 0; i < cfg.n_; ++i) {
       for (size_t j = 0; j < cfg.n_; ++j) {
         if (output[i, j] != reference[i, j]) {
-          fmt::println(stderr, "error({}): [{},{}] expected {}, got {}", label, i, j, reference[i, j], output[i, j]);
+          std::println(stderr, "error({}): [{},{}] expected {}, got {}", label, i, j, reference[i, j], output[i, j]);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "{}: passed (n={}, delta={})", label, cfg.n_, cfg.d_);
+    std::println(stderr, "{}: passed (n={}, delta={})", label, cfg.n_, cfg.d_);
   };
 #else
   ankerl::nanobench::Bench bs;
   bs.output(nullptr).timeUnit(1s, "s").relative(true).epochs(11).minEpochTime(50ms).warmup(3);
 #if defined(IAI_BENCH_ENABLE_OMP)
-  bs.title(fmt::format("{0}x{0} {1}C", cfg.n_, omp_get_max_threads()));
+  bs.title(std::format("{0}x{0} {1}C", cfg.n_, omp_get_max_threads()));
 #else
-  bs.title(fmt::format("{0}x{0} 1C", cfg.n_));
+  bs.title(std::format("{0}x{0} 1C", cfg.n_));
 #endif
   const auto run_case = [&](std::string_view label, auto, auto operation) -> void {
     if (cfg.implementation_ == "all" || cfg.implementation_ == label) {
@@ -477,12 +479,12 @@ auto run_bench(const Config& cfg) -> int {
   } else {
     std::ofstream stream(cfg.output_, std::ios::app | std::ios::binary);
     if (!stream) {
-      fmt::println(stderr, "error: cannot open output file '{}'", cfg.output_);
+      std::println(stderr, "error: cannot open output file '{}'", cfg.output_);
       return 1;
     }
     bs.render(ankerl::nanobench::templates::csv(), stream);
     if (!stream) {
-      fmt::println(stderr, "error: cannot write output file '{}'", cfg.output_);
+      std::println(stderr, "error: cannot write output file '{}'", cfg.output_);
       return 1;
     }
   }
@@ -521,7 +523,7 @@ auto main(int argc, char* argv[]) -> int {
       auto& value             = opt == 'n' ? cfg.n_ : cfg.d_;
       const auto [end, error] = std::from_chars(argument.data(), argument.data() + argument.size(), value);
       if (error != std::errc{} || end != argument.data() + argument.size() || value == 0) {
-        fmt::println(stderr, "error: -{} requires a positive integer (got '{}')", static_cast<char>(opt), argument);
+        std::println(stderr, "error: -{} requires a positive integer (got '{}')", static_cast<char>(opt), argument);
         return 1;
       }
       break;
@@ -533,17 +535,17 @@ auto main(int argc, char* argv[]) -> int {
       cfg.output_ = optarg;
       break;
     case 'h':
-      fmt::print("{}", help);
+      std::print("{}", help);
       return 0;
     default:
-      fmt::print(stderr, "{}", help);
+      std::print(stderr, "{}", help);
       return 1;
     }
   }
   if (optind != argc || cfg.n_ % TILE_L2 != 0 || cfg.d_ >= cfg.n_ || cfg.d_ >= cfg.n_ - cfg.d_
       || cfg.d_ > static_cast<std::uint64_t>(std::numeric_limits<std::ptrdiff_t>::max())
       || cfg.n_ > std::numeric_limits<size_t>::max() / sizeof(Type) / cfg.n_) {
-    fmt::println(stderr, "error: size must fit storage and be divisible by 256; require 0 < 2*delta < size");
+    std::println(stderr, "error: size must fit storage and be divisible by 256; require 0 < 2*delta < size");
     return 1;
   }
   return run_bench(cfg);

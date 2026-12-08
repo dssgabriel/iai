@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -17,11 +19,11 @@
 #endif
 #include <fstream>
 #include <iostream>
+#include <print>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include <fmt/core.h>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
@@ -297,10 +299,10 @@ auto blas(const MdSpanA A, const MdSpanB B, MdSpanC C) -> void {
 #endif
 
 auto run_bench(const Config& cfg) -> int {
-  fmt::println(stderr, "GEMM tiled layout: I={} J={} K={}", TILE_I, TILE_J, TILE_K);
+  std::println(stderr, "GEMM tiled layout: I={} J={} K={}", TILE_I, TILE_J, TILE_K);
 #if defined(IAI_BENCH_OPENBLAS) && !defined(IAI_BENCH_ENABLE_CHECKS)
   if (cfg.implementation_.empty() || cfg.implementation_ == "blas") {
-    fmt::println(stderr, "OpenBLAS threads: {}", openblas_get_num_threads());
+    std::println(stderr, "OpenBLAS threads: {}", openblas_get_num_threads());
   }
 #endif
 
@@ -352,7 +354,7 @@ auto run_bench(const Config& cfg) -> int {
         const double expected = mrC_ref[i, j];
         if (!std::isfinite(result[i, j])
             || std::abs(result[i, j] - expected) > 1e-10 * std::max(1.0, std::abs(expected))) {
-          fmt::println(stderr, "{} mismatch at ({}, {})", name, i, j);
+          std::println(stderr, "{} mismatch at ({}, {})", name, i, j);
           return 1;
         }
       }
@@ -387,11 +389,11 @@ auto run_bench(const Config& cfg) -> int {
   ankerl::nanobench::Bench bs;
   bs.output(nullptr);
 #if defined(IAI_BENCH_ENABLE_OMP)
-  bs.title(fmt::format("{0}x{0} {1}C tiles={2}x{3}x{4}", cfg.n_, omp_get_max_threads(), TILE_I, TILE_J, TILE_K))
+  bs.title(std::format("{0}x{0} {1}C tiles={2}x{3}x{4}", cfg.n_, omp_get_max_threads(), TILE_I, TILE_J, TILE_K))
     .timeUnit(1s, "s")
     .relative(true);
 #else
-  bs.title(fmt::format("{0}x{0} 1C tiles={1}x{2}x{3}", cfg.n_, TILE_I, TILE_J, TILE_K))
+  bs.title(std::format("{0}x{0} 1C tiles={1}x{2}x{3}", cfg.n_, TILE_I, TILE_J, TILE_K))
     .timeUnit(1s, "s")
     .relative(true);
 #endif
@@ -462,7 +464,7 @@ auto main(int argc, char* argv[]) -> int {
     case 'n':
       cfg.n_ = std::stoul(optarg);
       if (0 == cfg.n_) {
-        fmt::println(stderr, "error: matrix size must be a positive integer (got {})", optarg);
+        std::println(stderr, "error: matrix size must be a positive integer (got {})", optarg);
         return 1;
       }
       break;
@@ -471,7 +473,7 @@ auto main(int argc, char* argv[]) -> int {
       if (cfg.implementation_ != "naive" && cfg.implementation_ != "lb" && cfg.implementation_ != "dt"
           && cfg.implementation_ != "sub-rtr" && cfg.implementation_ != "reduce" && cfg.implementation_ != "iai"
           && cfg.implementation_ != "blas") {
-        fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
+        std::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
         return 1;
       }
       break;
@@ -479,16 +481,16 @@ auto main(int argc, char* argv[]) -> int {
       cfg.output_ = optarg;
       break;
     case 'h':
-      fmt::print("{}", HELP_MSG);
+      std::print("{}", HELP_MSG);
       return 0;
     default:
-      fmt::print("{}", HELP_MSG);
+      std::print("{}", HELP_MSG);
       return 1;
     }
   }
 
   if (0 != cfg.n_ % TILE_I || 0 != cfg.n_ % TILE_J || 0 != cfg.n_ % TILE_K) {
-    fmt::println(
+    std::println(
       stderr,
       "error: matrix size must be divisible by all instantiated tile extents ({}, {}, {}) (got {})",
       TILE_I,
@@ -500,7 +502,7 @@ auto main(int argc, char* argv[]) -> int {
   }
 #if !defined(IAI_BENCH_ENABLE_BLAS)
   if (cfg.implementation_ == "blas") {
-    fmt::println(stderr, "error: this build has no BLAS support");
+    std::println(stderr, "error: this build has no BLAS support");
     return 1;
   }
 #endif

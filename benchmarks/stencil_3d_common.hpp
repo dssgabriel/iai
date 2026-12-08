@@ -12,6 +12,8 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -20,13 +22,13 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <print>
 #include <ranges>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include <fmt/core.h>
 #include <iai/stencil.hpp>
 #include <layout_tiled/detail/macros.hpp>
 #include <layout_tiled/layout_rtl.hpp>
@@ -393,7 +395,7 @@ auto run_bench(const Config& cfg) -> int {
     "IAI-SUBU-RTR-L2"
   };
   if (cfg.implementation_ != "all" && std::ranges::find(labels, cfg.implementation_) == labels.end()) {
-    fmt::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
+    std::println(stderr, "error: unknown implementation '{}'", cfg.implementation_);
     return 1;
   }
 
@@ -574,7 +576,7 @@ auto run_bench(const Config& cfg) -> int {
                                           : 64.0 * std::numeric_limits<Type>::epsilon() * point_count<Radius, Kind>
                                               * std::max(1.0, std::abs(expected));
           if (!std::isfinite(actual) || std::abs(actual - expected) > tolerance) {
-            fmt::println(
+            std::println(
               stderr,
               "error({}): [{},{},{}] expected {:.17g}, got {:.17g}",
               label,
@@ -590,7 +592,7 @@ auto run_bench(const Config& cfg) -> int {
         }
       }
     }
-    fmt::println(
+    std::println(
       stderr,
       "{}: passed (n={}, radius={}, points={}, delta={})",
       label,
@@ -613,7 +615,7 @@ auto run_bench(const Config& cfg) -> int {
   constexpr int threads = 1;
 #endif
   bench.title(
-    fmt::format(
+    std::format(
       "{0}x{0}x{0} {1}C R{2} P{3} D{4} {5}",
       n,
       threads,
@@ -670,7 +672,7 @@ auto run_bench(const Config& cfg) -> int {
   if (!cfg.output_.empty()) {
     file.open(cfg.output_, std::ios::app | std::ios::binary);
     if (!file) {
-      fmt::println(stderr, "error: cannot open '{}'", cfg.output_);
+      std::println(stderr, "error: cannot open '{}'", cfg.output_);
       return 1;
     }
     stream = &file;

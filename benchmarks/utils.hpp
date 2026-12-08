@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
@@ -18,11 +19,11 @@
 #endif
 #include <limits>
 #include <new>
+#include <print>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 
-#include <fmt/core.h>
 #include <nanobench.h>
 #if defined(IAI_BENCH_ENABLE_OMP)
 #include <omp.h>
@@ -118,7 +119,7 @@ template <class T>
   requires std::is_floating_point_v<T>
 auto check(T reference, T result, const std::string_view label, T big_o = 1.0) -> int {
   if (std::abs(result - reference) > (big_o * std::numeric_limits<T>::epsilon())) {
-    fmt::print(stderr, "error({}):\n  expected {:.18f}\n       got {:.18f}\n", label, reference, result);
+    std::print(stderr, "error({}):\n  expected {:.18f}\n       got {:.18f}\n", label, reference, result);
     return -1;
   }
   return 0;

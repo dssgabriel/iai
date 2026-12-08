@@ -57,7 +57,7 @@ foreach(bench ${ALL_BENCHMARKS})
   set_target_properties(layout_tiled.benchmarks.${bench} PROPERTIES CXX_EXTENSIONS OFF)
   target_link_libraries(
     layout_tiled.benchmarks.${bench}
-    PRIVATE iai::iai fmt::fmt nanobench
+    PRIVATE iai::iai nanobench
   )
   if(IAI_BENCH_ENABLE_OMP)
     target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DIAI_BENCH_ENABLE_OMP)

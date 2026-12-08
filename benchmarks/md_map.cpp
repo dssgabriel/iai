@@ -11,7 +11,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
+#include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
 #else
@@ -20,11 +22,11 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <print>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include <fmt/core.h>
 #include <iai/md_map.hpp>
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_rtl.hpp>
@@ -266,12 +268,12 @@ auto render_bench(ankerl::nanobench::Bench& bs, const Config& cfg) -> int {
   }
   std::ofstream stream(cfg.output_, std::ios::app | std::ios::binary);
   if (!stream) {
-    fmt::println(stderr, "error: cannot open output file '{}'", cfg.output_);
+    std::println(stderr, "error: cannot open output file '{}'", cfg.output_);
     return 1;
   }
   bs.render(ankerl::nanobench::templates::csv(), stream);
   if (!stream) {
-    fmt::println(stderr, "error: cannot write output file '{}'", cfg.output_);
+    std::println(stderr, "error: cannot write output file '{}'", cfg.output_);
     return 1;
   }
   return 0;
@@ -300,7 +302,7 @@ auto bench_triad(const Config& cfg) -> int {
   const auto M = static_cast<size_t>(cfg.rows_);
   const auto N = static_cast<size_t>(cfg.cols_);
   if (M % TILE_M != 0 || N % TILE_N != 0) {
-    fmt::println(stderr, "error(triad): rows must be multiple of {} and cols multiple of {}", TILE_M, TILE_N);
+    std::println(stderr, "error(triad): rows must be multiple of {} and cols multiple of {}", TILE_M, TILE_N);
     return 1;
   }
 
@@ -346,13 +348,13 @@ auto bench_triad(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (!approx_equal(dst[i, j], ref[i, j])) {
-          fmt::println(stderr, "error(triad/{}): [{},{}] expected {}, got {}", label, i, j, ref[i, j], dst[i, j]);
+          std::println(stderr, "error(triad/{}): [{},{}] expected {}, got {}", label, i, j, ref[i, j], dst[i, j]);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "triad/{}: passed ({}x{})", label, M, N);
+    std::println(stderr, "triad/{}: passed ({}x{})", label, M, N);
   };
   test("STREAM-TRIAD", cr, [&]() -> void {
     stream_triad(cr.data_handle(), ar.data_handle(), br.data_handle(), TRIAD_ALPHA, total);
@@ -372,7 +374,7 @@ auto bench_triad(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = 3 * total * sizeof(Type);
-  auto bs                   = make_bench(fmt::format("triad {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
+  auto bs                   = make_bench(std::format("triad {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
   const auto run            = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -405,7 +407,7 @@ auto bench_broadcast(const Config& cfg) -> int {
   const auto M = static_cast<size_t>(cfg.rows_);
   const auto N = static_cast<size_t>(cfg.cols_);
   if (M % TILE_M != 0 || N % TILE_N != 0) {
-    fmt::println(stderr, "error(broadcast): rows must be multiple of {} and cols multiple of {}", TILE_M, TILE_N);
+    std::println(stderr, "error(broadcast): rows must be multiple of {} and cols multiple of {}", TILE_M, TILE_N);
     return 1;
   }
 
@@ -463,13 +465,13 @@ auto bench_broadcast(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (!approx_equal(dst[i, j], ref[i, j])) {
-          fmt::println(stderr, "error(broadcast/{}): [{},{}] expected {}, got {}", label, i, j, ref[i, j], dst[i, j]);
+          std::println(stderr, "error(broadcast/{}): [{},{}] expected {}, got {}", label, i, j, ref[i, j], dst[i, j]);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "broadcast/{}: passed ({}x{})", label, M, N);
+    std::println(stderr, "broadcast/{}: passed ({}x{})", label, M, N);
   };
   test("N-R", cr, [&]() -> void { naive_broadcast_2d(cr, ar, scale, bias); });
   test("N-RTR", crtr, [&]() -> void { naive_broadcast_2d(crtr, artr, scale, bias); });
@@ -522,7 +524,7 @@ auto bench_broadcast(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = (2 * total + M + N) * sizeof(Type);
-  auto bs                   = make_bench(fmt::format("broadcast {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
+  auto bs                   = make_bench(std::format("broadcast {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
   const auto run            = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -589,7 +591,7 @@ auto bench_broadcast(const Config& cfg) -> int {
 auto bench_physics3d(const Config& cfg) -> int {
   const auto D = static_cast<size_t>(cfg.n3d_);
   if (D % STEN_T2 != 0) {
-    fmt::println(stderr, "error(physics3d): n3d must be multiple of {}", STEN_T2);
+    std::println(stderr, "error(physics3d): n3d must be multiple of {}", STEN_T2);
     return 1;
   }
 
@@ -643,7 +645,7 @@ auto bench_physics3d(const Config& cfg) -> int {
       for (size_t j = 0; j < D; ++j) {
         for (size_t k = 0; k < D; ++k) {
           if (!approx_equal(dst[i, j, k], ref[i, j, k])) {
-            fmt::println(
+            std::println(
               stderr,
               "error(physics3d/{}): [{},{},{}] expected {}, got {}",
               label,
@@ -659,7 +661,7 @@ auto bench_physics3d(const Config& cfg) -> int {
         }
       }
     }
-    fmt::println(stderr, "physics3d/{}: passed ({}x{}x{})", label, D, D, D);
+    std::println(stderr, "physics3d/{}: passed ({}x{}x{})", label, D, D, D);
   };
   test("N-R", ur, [&]() -> void { naive_physics_3d(ur, fr, gr, inv_dz, PHYSICS_DT); });
   test("N-RTR", ut, [&]() -> void { naive_physics_3d(ut, ft, gt, inv_dz, PHYSICS_DT); });
@@ -687,7 +689,7 @@ auto bench_physics3d(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = (4 * total + D) * sizeof(Type);
-  auto bs        = make_bench(fmt::format("physics3d {}x{}x{} ({}B) {}C", D, D, D, useful_bytes, thread_count()));
+  auto bs        = make_bench(std::format("physics3d {}x{}x{} ({}B) {}C", D, D, D, useful_bytes, thread_count()));
   const auto run = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -729,7 +731,7 @@ auto bench_physics3d(const Config& cfg) -> int {
 auto bench_subdomain3d(const Config& cfg) -> int {
   const auto D = static_cast<size_t>(cfg.n3d_);
   if (D < 4 || D % STEN_T2 != 0) {
-    fmt::println(stderr, "error(subdomain3d): n3d must be >= 4 and multiple of {}", STEN_T2);
+    std::println(stderr, "error(subdomain3d): n3d must be >= 4 and multiple of {}", STEN_T2);
     return 1;
   }
 
@@ -789,7 +791,7 @@ auto bench_subdomain3d(const Config& cfg) -> int {
         for (size_t k = 0; k < inner; ++k) {
           const Type expected = TRIAD_ALPHA * ar[i + 1, j + 1, k + 1] + br[i + 1, j + 1, k + 1];
           if (!approx_equal(sub_c[i, j, k], expected)) {
-            fmt::println(
+            std::println(
               stderr,
               "error(subdomain3d/{}): [{},{},{}] expected {}, got {}",
               label,
@@ -805,7 +807,7 @@ auto bench_subdomain3d(const Config& cfg) -> int {
         }
       }
     }
-    fmt::println(stderr, "subdomain3d/{}: passed ({}x{}x{})", label, inner, inner, inner);
+    std::println(stderr, "subdomain3d/{}: passed ({}x{}x{})", label, inner, inner, inner);
   };
   test("N-SUB-RTR", naive_sub);
   test("IAI-SUB-RTR", [&]() -> void {
@@ -828,7 +830,7 @@ auto bench_subdomain3d(const Config& cfg) -> int {
 
   const size_t useful_bytes = 3 * in_sz * sizeof(Type);
   auto bs
-    = make_bench(fmt::format("subdomain3d {}x{}x{} ({}B) {}C", inner, inner, inner, useful_bytes, thread_count()));
+    = make_bench(std::format("subdomain3d {}x{}x{} ({}B) {}C", inner, inner, inner, useful_bytes, thread_count()));
   const auto run = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -857,7 +859,7 @@ auto bench_compute(const Config& cfg) -> int {
   const auto M = static_cast<size_t>(cfg.rows_);
   const auto N = static_cast<size_t>(cfg.cols_);
   if (M % TILE_M != 0 || N % TILE_N != 0) {
-    fmt::println(stderr, "error(compute): rows must be multiple of {} and cols multiple of {}", TILE_M, TILE_N);
+    std::println(stderr, "error(compute): rows must be multiple of {} and cols multiple of {}", TILE_M, TILE_N);
     return 1;
   }
 
@@ -897,13 +899,13 @@ auto bench_compute(const Config& cfg) -> int {
     for (size_t i = 0; i < M; ++i) {
       for (size_t j = 0; j < N; ++j) {
         if (!approx_equal(dst[i, j], ref[i, j])) {
-          fmt::println(stderr, "error(compute/{}): [{},{}] expected {}, got {}", label, i, j, ref[i, j], dst[i, j]);
+          std::println(stderr, "error(compute/{}): [{},{}] expected {}, got {}", label, i, j, ref[i, j], dst[i, j]);
           result = 1;
           return;
         }
       }
     }
-    fmt::println(stderr, "compute/{}: passed ({}x{})", label, M, N);
+    std::println(stderr, "compute/{}: passed ({}x{})", label, M, N);
   };
   test("FLAT-VEC", cr, [&]() -> void { flat_horner_poly(cr.data_handle(), ar.data_handle(), total); });
   test("N-R", cr, [&]() -> void { naive_horner_2d(cr, ar); });
@@ -913,7 +915,7 @@ auto bench_compute(const Config& cfg) -> int {
   return result;
 #else
   const size_t useful_bytes = 2 * total * sizeof(Type);
-  auto bs                   = make_bench(fmt::format("compute {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
+  auto bs                   = make_bench(std::format("compute {}x{} ({}B) {}C", M, N, useful_bytes, thread_count()));
   const auto run            = [&](std::string_view label, auto op) -> void {
     if (should_run_impl(cfg, label)) {
       bs.run(std::string(label), op);
@@ -987,7 +989,7 @@ auto main(int argc, char* argv[]) -> int {
         std::uint64_t parsed    = 0;
         const auto [end, error] = std::from_chars(argument.data(), argument.data() + argument.size(), parsed);
         if (error != std::errc{} || end != argument.data() + argument.size() || parsed == 0) {
-          fmt::println(stderr, "error: -{} requires a positive integer (got '{}')", static_cast<char>(opt), argument);
+          std::println(stderr, "error: -{} requires a positive integer (got '{}')", static_cast<char>(opt), argument);
           return 1;
         }
         if (opt == 'n') {
@@ -1013,20 +1015,20 @@ auto main(int argc, char* argv[]) -> int {
         cfg.output_ = optarg;
         break;
       case 'h':
-        fmt::print("{}", help);
+        std::print("{}", help);
         return 0;
       default:
-        fmt::print(stderr, "{}", help);
+        std::print(stderr, "{}", help);
         return 1;
       }
     }
     if (optind != argc) {
-      fmt::print(stderr, "{}", help);
+      std::print(stderr, "{}", help);
       return 1;
     }
     return run_all(cfg);
   } catch (const std::exception& e) {
-    fmt::println(stderr, "error: {}", e.what());
+    std::println(stderr, "error: {}", e.what());
     return 1;
   }
 }

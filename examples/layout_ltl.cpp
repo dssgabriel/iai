@@ -8,8 +8,8 @@
 #else
 #include <mdspan>
 #endif
+#include <print>
 
-#include <fmt/core.h>
 #include <layout_tiled/layout_ltl.hpp>
 
 auto main() -> int {
@@ -20,7 +20,7 @@ auto main() -> int {
 
   using element_type = int;
   using extents_type = std::extents<size_t, ROWS, COLS>;
-  fmt::print("Array dimensions: {}x{}\nTile dimensions:  {}x{}\n", ROWS, COLS, TROWS, TCOLS);
+  std::print("Array dimensions: {}x{}\nTile dimensions:  {}x{}\n", ROWS, COLS, TROWS, TCOLS);
 
   // clang-format off
   // Manually tiled data (col-major over tiles, col-major within tiles)
@@ -35,20 +35,20 @@ auto main() -> int {
   auto m_lin = std::mdspan<element_type, extents_type>(ltl.data());
   auto m_ltl = std::mdspan<element_type, extents_type, layout_tiled::layout_ltl<TROWS, TCOLS>>(ltl.data());
 
-  fmt::print("\nActual storage (manually tiled):\n");
+  std::print("\nActual storage (manually tiled):\n");
   for (size_t i = 0; i < ROWS; ++i) {
     for (size_t j = 0; j < COLS; ++j) {
-      fmt::print("{:2d} ", m_lin[i, j]);
+      std::print("{:2d} ", m_lin[i, j]);
     }
-    fmt::print("\n");
+    std::print("\n");
   }
 
-  fmt::print("\nTiled-order iteration (appears linearly stored):\n");
+  std::print("\nTiled-order iteration (appears linearly stored):\n");
   for (size_t i = 0; i < ROWS; ++i) {
     for (size_t j = 0; j < COLS; ++j) {
-      fmt::print("{:2d} ", m_ltl[i, j]);
+      std::print("{:2d} ", m_ltl[i, j]);
     }
-    fmt::print("\n");
+    std::print("\n");
   }
 
   return 0;
