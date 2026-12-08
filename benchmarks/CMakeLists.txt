@@ -2,6 +2,8 @@ set(
   ALL_BENCHMARKS
   gemm
   gemv
+  md_copy
+  md_map
   stencil_2d
   stencil_3d
   tensor_contraction

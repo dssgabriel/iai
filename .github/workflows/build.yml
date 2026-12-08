@@ -107,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         compiler: [ {cpp: clang++, build_dir: llvm }, {cpp: g++, build_dir: gcc} ]
-        benchmark: [{ name: gemm, args: "-n 256" }, { name: stencil_2d, args: "-n 512"}, { name: stencil_3d, args: "-n 64" }]
+        benchmark: [{ name: gemm, args: "-n 256" }, { name: md_copy, args: "-n 192 -d 32" }, { name: md_map, args: "-n 192 -d 32" }, { name: stencil_2d, args: "-n 512"}, { name: stencil_3d, args: "-n 64" }]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
