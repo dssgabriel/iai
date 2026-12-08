@@ -3,7 +3,7 @@
 - **Status:** Living architecture specification (originally drafted as the Iai RFC)
 - **Authors:** Gabriel dos Santos
 - **Conceptual model:** [Iai computational model](computational_model.md)
-- **Implementation:** `include/iai/` (`bindings.hpp`, `md_reduce.hpp`, `stencil.hpp`, `neighborhood.hpp`, `tuning/storage.hpp`, and `detail/*`)
+- **Implementation:** `include/iai/` (`bindings.hpp`, `md_map.hpp`, `md_copy.hpp`, `md_reduce.hpp`, `stencil.hpp`, `neighborhood.hpp`, `tuning/storage.hpp`, and `detail/*`)
 
 ## Summary
 
@@ -11,7 +11,8 @@ Iai is a header-only C++26 library of layout-aware multidimensional algorithms
 over `std::mdspan` operands:
 
 ```cpp
-iai::md_map(...);                      // proposed
+iai::md_map(...);                      // implemented
+iai::md_copy(...);                     // implemented
 iai::md_reduce<ReductionAxes...>(...); // implemented
 iai::stencil(...);                     // implemented (originally drafted as md_stencil)
 ```
@@ -130,8 +131,8 @@ Allocation
         `-- operand binding = mdspan + axis projection + role
               |
               +-- in:    read input
-              +-- out:   initialize from an identity and write output
-              `-- inout: initialize from existing output and write output
+              +-- out:   write output (1-arg write-only, or 2-arg initialized from an identity)
+              `-- inout: read existing output and write output
 
 Bindings + operation semantics + opaque updater  -->  logical operation
 Logical operation + storage mappings             -->  internal execution plan
@@ -304,7 +305,8 @@ The concrete binding types SHOULD be named `projected_input_view`, `projected_ou
 
 ### Map an index space
 
-`md_map` traverses an output index space without removing an axis:
+`md_map` traverses an output index space without removing an axis, applying a
+pure, value-returning callable at each output coordinate:
 
 ```cpp
 iai::md_map(
@@ -315,9 +317,35 @@ iai::md_map(
 );
 ```
 
-The implementation chooses a stride-one output dimension for SIMD, traverses other dimensions in mapping-preferred order, and binds projected or broadcast inputs outside the innermost work where possible.
+With `iai::out<Axes...>(C)` (1-argument, no identity), the callable receives
+input values in binding order and returns the new output value. With
+`iai::inout<Axes...>(C)`, the callable receives the current output value first
+followed by input values and returns the replacement value. Two-argument
+`iai::out<Axes...>(C, identity)` and mutating `void` callbacks are statically
+rejected.
 
-The exact output/callback convention in this example remains unresolved.
+The implementation chooses flat streaming for identical dense mappings,
+affine-strided or tile-aligned execution for compatible mappings, L1-resident
+tile-boundary-split macro-blocks (with in-register `4×4`/`2×2`
+micro-transposition) for mismatched/transposed mappings, and a parallel
+coordinate fallback for custom mappings.
+
+### Copy, convert, and transpose views
+
+`md_copy` specializes `md_map` for explicit layout-aware data movement without
+a user callback:
+
+```cpp
+iai::md_copy(dst_tiled, src_row_major);                           // direct identity-axis copy
+iai::md_copy(iai::out<J, I>(dst_tr), iai::in<I, J>(src));         // projected transpose
+```
+
+When destination and source share identical exhaustive, unique mappings,
+identical axis order, identical trivially-copyable types, and
+`std::default_accessor`, `md_copy` dispatches directly to bulk `std::memcpy`
+(parallel chunked under OpenMP for large transfers, no-op on self-copy). All
+layout conversions, retiling, transpositions, cross-type conversions, custom
+accessors, and `submdspan` views delegate to `md_map`.
 
 ### Reduce axes from an index space
 
@@ -348,7 +376,7 @@ Every logical accumulator belongs to one worker and survives the complete reduct
 For a small reduction, its physical representation may remain in registers until completion.
 For a cache-blocked reduction, a partial accumulator may be stored in the exclusively owned output block between reduction blocks and reloaded into a register fragment for the next block.
 
-`md_map`, `md_reduce`, and `md_stencil` are eager terminal operations.
+`md_map`, `md_copy`, `md_reduce`, and `stencil` are eager terminal operations.
 Only their operand views and internal partition enumeration are lazy.
 Any future deferred operation or fusion facility MUST use an explicit construction-and-execution interface rather than silently changing these calls to deferred execution.
 
@@ -415,14 +443,14 @@ The shared multidimensional index space, rather than any one operand, remains th
 
 ### Public algorithm set
 
-The initial public API MUST contain:
+The public API contains:
 
 ```cpp
 iai::md_map(...);
+iai::md_copy(...);
 iai::md_reduce<ReductionAxes...>(...);
+iai::stencil(...);
 ```
-
-The initial API SHOULD contain `md_stencil`, depending on the amount of work required.
 
 The initial API MUST NOT contain `md_scan`.
 
@@ -447,7 +475,7 @@ The implementation MUST preserve source accessor and data-handle semantics.
 
 `in<Axes...>(view)` marks a read-only operand and records its dimension-to-axis projection.
 
-For reductions, `out<Axes...>(view, identity)` initializes each result from an explicit identity, and `inout<Axes...>(view)` initializes it from the current output value.
+`out<Axes...>(view)` constructs a zero-overhead write-only output binding (`detail::no_identity_t` stored with `[[no_unique_address]]`) for `md_map`, `md_copy`, and value-initialized `stencil` calls. `out<Axes...>(view, identity)` initializes each result from an explicit identity (required by `md_reduce`, accepted by `stencil`, and statically rejected by `md_map` and `md_copy`). `inout<Axes...>(view)` reads the existing output value and writes the updated output value.
 
 Bindings MUST retain concrete view, axes, identity, and callable types through specialization.
 They MUST NOT allocate, use virtual dispatch, or construct a runtime expression graph.
@@ -480,9 +508,16 @@ For `md_reduce`, the implementation MUST validate:
 
 For `md_map`, the implementation MUST validate:
 
-- exactly one output binding;
-- every ordinary projected input axis belongs to the output index space; and
-- shared static logical extents are compatible.
+- exactly one output binding appears first: either 1-argument `iai::out<Axes...>(view)` (no identity) or `iai::inout<Axes...>(view)`; 2-argument `iai::out<Axes...>(view, identity)` MUST be rejected;
+- zero or more `iai::in<Axes...>(view)` bindings precede the callable;
+- every projected input axis belongs to the output index space (omitted axes broadcast; axis IDs need not be dense from zero);
+- shared static logical extents are compatible; and
+- the callable is pure and value-returning: invocable with `(const InVal&...)` for `out` or `(const OutVal&, const InVal&...)` for `inout`, returning a non-`void` value assignable to the output reference.
+
+For `md_copy`, the implementation MUST validate:
+
+- projected form: write-only 1-argument `iai::out<OutAxes...>(dst)` and `iai::in<InAxes...>(src)` (rejecting `inout` and 2-argument `out`), an exact axis bijection (same rank and axis set, permitting permutations), compatible static extents, and convertible/assignable value types;
+- direct form: two `std::mdspan` views of identical non-zero rank, mutable destination, compatible static extents, and convertible/assignable value types.
 
 For `md_stencil`, the implementation MUST additionally validate:
 
@@ -686,22 +721,48 @@ Remaining output axes identify SIMD groups or register-fragment planes.
 
 For `layout_stride`, the chosen path MUST validate the relevant runtime stride.
 
-### `md_map` execution
+### `md_map` and `md_copy` execution
 
-Within one output partition, the map executor SHOULD:
+`md_map` dispatches across five internal execution paths based on operand
+mappings, accessors, and axis projections (with no implicit full-array packing
+or heap allocation):
 
-1. bind the output block or physical tile;
-2. bind projected input blocks or tiles;
-3. traverse non-vector axes in mapping-preferred order;
-4. traverse the stride-one output axis with a SIMD loop;
-5. project or broadcast input coordinates; and
-6. assign or update the output according to the final callback convention.
+1. **`flat_dense`:** Linear 1-D streaming (`#pragma omp parallel for simd` with
+   `__restrict` on disjoint arithmetic default-accessor views) when all operands
+   share identical exhaustive, unique mappings, identical axis projections, and
+   `std::default_accessor`.
+2. **`affine_strided`:** Globally strided traversal when all operands are
+   strided and no input is transposed relative to the output, vectorizing along
+   the output's unit-stride axis.
+3. **`tiled_aligned`:** Physical-tile traversal when the output is
+   contiguous-tiled (native `layout_tiled` or contiguous `layout_tiled_strided`)
+   and every tiled input agrees on tile extent and phase along shared axes,
+   exposing affine inner-tile boxes with zero per-element divisions.
+4. **`blocked_conversion`:** L1-resident macro-block traversal for layout
+   conversions, retiling, transpositions, tensor permutations, and mismatched
+   tile phases:
+   - Aligns 2-D macro-blocks to multiples of `std::lcm(t_out, t_in)` up to
+     `[32, 64]`, and respects both output and input tile extents on rank-3+
+     conversions (`<= 2048` elements per block) to prevent cross-block tile
+     re-reads.
+   - Splits each macro-block recursively at operand physical tile boundaries so
+     leaf sub-boxes remain purely affine with zero per-element divisions.
+   - Places `(in_fast, out_fast)` as the two innermost traversal axes and
+     dispatches disjoint unary arithmetic transposes to a zero-stack in-register
+     `4×4` + `2×2` micro-transpose (`md_map_affine_transpose_2d_micro`).
+5. **`direct_fallback`:** Parallel logical-coordinate fallback for custom or
+   non-contiguous mappings.
 
-No accumulator survives between output coordinates.
+No accumulator survives between output coordinates. Output storage MUST be
+disjoint from every input unless the input shares the identical data handle,
+mapping, and axis projection (exact pointwise in-place update).
 
-Every input carrying the SIMD axis MUST have unit stride on that axis for the SIMD fast path.
-Inputs omitting the axis are invariant broadcasts.
-A correct general path MUST remain available for supported but incompatible mappings.
+`md_copy` adds an explicit `bulk_memcpy` fast path ahead of `md_map`: when
+destination and source share identical exhaustive, unique mappings, identical
+axis order, identical trivially-copyable value types, and
+`std::default_accessor`, `md_copy` executes `std::memcpy` (parallel chunked
+across OpenMP threads at `>= 256 KiB`, or a zero-work no-op on self-copy or
+empty views). All other copies delegate directly to `md_map` (`map_conversion`).
 
 ### `md_reduce` execution
 
@@ -1142,7 +1203,7 @@ The following prototype components require generalization rather than direct cop
 3. How are automatic logical cache-block shapes selected for standard layouts?
 4. How should `layout_stride` unit-stride runtime detection and loop versioning be exposed internally?
 5. Should scalar-output `md_reduce` be part of the first independent release?
-6. Should exact pointwise in-place `md_map` be supported initially?
+6. ~~Should exact pointwise in-place `md_map` be supported initially?~~ **Resolved:** Supported when the output and aliased input share identical data handle, mapping, and axis projection; partial or permuted aliasing is undefined behavior (asserted in Debug).
 7. How should the optional integration install internal recognition of the known tiled mapping types?
 8. Which repository owns the integration header and CMake target?
 9. Should users eventually receive an explicit schedule object, and which controls are safe to expose without leaking internal storage machinery?
@@ -1364,19 +1425,14 @@ Acceptance criteria:
 - no allocation or packing appears in implementation or profiles; and
 - mixed supported mappings are correct.
 
-### Phase 4: `md_map`
+### Phase 4: `md_map` and `md_copy`
 
-1. Resolve callback and output-binding semantics.
-2. Generalize axis validation for zero reduction axes.
-3. Implement scalar and SIMD map executors.
-4. Add unary, binary, broadcast, heterogeneous, and rank-N tests.
-5. Add standard, tiled, and mixed mapping coverage.
+**Status: complete.**
 
-Acceptance criteria:
-
-- no reduction machinery remains in map hot loops;
-- compatible maps vectorize on the output stride-one axis; and
-- output work partitions remain race-free.
+- Added zero-overhead 1-argument `iai::out<Axes...>(view)` (`detail::no_identity_t` with `[[no_unique_address]]`) while keeping `md_reduce` requiring 2-argument `iai::out(view, identity)` and allowing `stencil` to accept both.
+- Implemented pure, value-returning `iai::md_map` (`include/iai/md_map.hpp`, `include/iai/detail/md_map.hpp`) with five execution paths (`flat_dense`, `affine_strided`, `tiled_aligned`, `blocked_conversion` with LCM macro-blocking, input-tile-aware rank-3+ blocking, tile-boundary splitting, and in-register `4×4`/`2×2` micro-transposition, and `direct_fallback`).
+- Implemented `iai::md_copy` (`include/iai/md_copy.hpp`, `include/iai/detail/md_copy.hpp`) with projected and direct `mdspan` overloads, bulk `std::memcpy` specialization (parallel chunked under OpenMP), and `md_map` delegation for conversions, retiling, transpositions, and `submdspan` views.
+- Added unit tests (`tests/layout_tiled/iai_md_map.test.cpp`, `tests/layout_tiled/iai_md_copy.test.cpp`) and hardware-ceiling microbenchmarks (`benchmarks/md_map.cpp`, `benchmarks/md_copy.cpp`).
 
 ### Phase 5: stencil semantics
 

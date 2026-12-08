@@ -30,7 +30,7 @@ live in [`benchmarks/reports/`](../benchmarks/reports/README.md).
 | --- | --- | --- |
 | `md_reduce` | [strategy.md](iai/md-reduce/strategy.md), [cache-budgets.md](iai/md-reduce/cache-budgets.md) | Axis graph, tiled views, staged/blocked/complete fragment executors, internal cache policies |
 | `stencil` | [execution.md](iai/stencil/execution.md), [api-proposal.md](iai/stencil/api-proposal.md) | Single-step partition, address recipes, fringe/microtile internals, and API ergonomics/multi-step proposals |
-| `md_map` | [exploration.md](iai/md-map/exploration.md) | Proposed pointwise/broadcast/conversion operations and open questions |
+| `md_map` / `md_copy` | [exploration.md](iai/md-map/exploration.md) | Pointwise/broadcast mapping and layout-aware copy design rationale (implemented; see [`docs/md-map.md`](../docs/md-map.md) and [`docs/md-copy.md`](../docs/md-copy.md)) |
 | `tuning` | [engine.md](iai/tuning/engine.md) | Compile-time storage recommendations (implemented for exact-shape reductions) and proposed calibration/tuning engine |
 
 ## Maintaining these notes

@@ -1,9 +1,10 @@
 # `md_map`: candidate applications and performance goals
 
-Status: exploration, 2026-11-16. `md_map` is proposed, not implemented. Callback
-syntax below is illustrative; see the [architecture](../architecture.md) for
-the shared model and unresolved public conventions. No performance claim in
-this note is a new measurement.
+Status: implemented in `<iai/md_map.hpp>` and `<iai/md_copy.hpp>` (see
+[`docs/md-map.md`](../../../docs/md-map.md),
+[`docs/md-copy.md`](../../../docs/md-copy.md), and the
+[architecture](../architecture.md)). Retained below as the original design
+exploration and motivation note.
 
 ## Purpose
 
