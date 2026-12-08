@@ -7,8 +7,6 @@ on:
       - 'docs/**'
       - 'design/**'
       - 'tests/layout_tiled/doc_examples.test.cpp'
-      - 'scripts/stage-docs.py'
-      - 'scripts/generate-diagrams.py'
       - '.github/workflows/docs.yml'
   push:
     branches: [main]
@@ -42,7 +40,7 @@ jobs:
         run: |
           uv venv --python 3.13
           uv pip sync docs/src/requirements.txt
-          uv run --no-project python scripts/stage-docs.py
+          uv run --no-project python docs/scripts/stage-docs.py
           uv run --no-project zensical build -f docs/zensical.toml --clean --strict
           test -f docs/build/site/index.html
       - name: Upload artifact

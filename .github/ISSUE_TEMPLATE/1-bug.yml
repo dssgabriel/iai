@@ -12,33 +12,20 @@ body:
       description: Which part of the project is affected?
       multiple: true
       options:
-        - core
+        - layout_tiled
+        - iai
         - tests
         - benchmarks
-        - examples
-        - other
-    validations:
-      required: true
-body:
-  - type: dropdown
-    id: scope
-    attributes:
-      label: Scope
-      description: Which part of the project is affected?
-      multiple: true
-      options:
-        - core
-        - tests
-        - benchmarks
-        - examples
+        - docs
+        - build / ci
         - other
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Description and Expected behavior
-      description: What you were trying to do, and what you were expecting from it?
+      label: Description and expected behavior
+      description: What were you trying to do, and what did you expect to happen?
       placeholder: >-
         I wanted to do X, used Y expecting Z to happen.
     validations:
@@ -50,9 +37,8 @@ body:
       description: What went wrong?
       placeholder: >-
         I got Z'.
-        Notes:
-        - if the bug involves a crash, please include as much information as possible (stack trace, debugger output, etc.).
-        - if the bug involves compilation errors, please provide the full compiler output.
+        For crashes, include a stack trace or sanitizer output.
+        For compilation errors, include the full compiler diagnostic.
     validations:
       required: true
   - type: textarea
@@ -61,33 +47,22 @@ body:
       label: Environment
       description: System and toolchain information.
       value: |-
-        Operating System:
-        - Distribution (if applicable):
-        - Kernel (if applicable):
-
-        C++ Compiler:
-        - Version:
-
-        C++ standard library:
-        - Version:
-
-        CMake version:
-
-        Make version:
-
-        Ninja version:
+        - OS:
+        - Compiler & version (GCC / Clang):
+        - C++ standard library (libstdc++ / libc++):
+        - mdspan provider (std / Kokkos):
+        - CMake / Ninja version:
   - type: textarea
     id: mre
     attributes:
       label: Steps to reproduce
-      description: Instructions for contributors to reproduce the issue.
+      description: Minimal reproducible example or steps to trigger the issue.
       placeholder: >-
-        This can be a detailed explanation of your code, steps to follow in order to reproduce the bug, or (best) an MRE.
+        Include a short code snippet or build/test command that reproduces the bug.
     validations:
       required: true
   - type: textarea
     id: misc
     attributes:
       label: Other
-      description: >-
-        Other information you would like to share or that may be useful to maintainers and contributors.
+      description: Any additional context useful to maintainers.

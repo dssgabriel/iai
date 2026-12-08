@@ -1,5 +1,5 @@
 name: Enhancement
-description: Describe a new feature or a project refactor.
+description: Describe a new feature, optimization, or refactor.
 title: "feat: "
 labels: ["enhancement"]
 assignees:
@@ -12,10 +12,12 @@ body:
       description: Which part of the project would be affected?
       multiple: true
       options:
-        - core
+        - layout_tiled
+        - iai
         - tests
         - benchmarks
-        - examples
+        - docs
+        - build / ci
         - other
     validations:
       required: true
@@ -27,7 +29,9 @@ body:
       multiple: true
       options:
         - new feature
+        - performance
         - refactor
+        - documentation
         - other
     validations:
       required: true
@@ -35,17 +39,17 @@ body:
     id: proposal
     attributes:
       label: Proposed changes
-      description: >-
-        Explain your changes and how you think it should be implemented.
+      description: Explain the motivation and proposed design or implementation.
       placeholder: >-
         Implement feature X. Change internal implementation of Y to use Z.
+    validations:
+      required: true
   - type: dropdown
     id: effects
     attributes:
       label: Side effects
       description: >-
-        Will these changes require adaptations of items outside of the primary scope? E.g. updating the core API might
-        require changes in the other tests, benchmarks or examples.
+        Will these changes require updates outside the primary scope (e.g. tests, benchmarks, or docs)?
       options:
         - 'yes'
         - 'no'
