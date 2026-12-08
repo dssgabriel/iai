@@ -64,6 +64,7 @@ set(
   layout_rtr
   submdspan
   iai
+  iai_md_map
   iai_reduce
   iai_stencil
   iai_stencil_microtile

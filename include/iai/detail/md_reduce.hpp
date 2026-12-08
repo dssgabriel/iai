@@ -99,7 +99,7 @@ consteval auto valid_reduce_call() -> bool {
     constexpr std::size_t argument_count = sizeof...(Arguments);
     constexpr std::size_t binding_count  = argument_count - 1;
 
-    if constexpr (!is_output_binding_v<std::tuple_element_t<0, tuple_type>>
+    if constexpr (!is_initialized_output_binding_v<std::tuple_element_t<0, tuple_type>>
                     || ![]<std::size_t... Indexes>(
                           std::index_sequence<Indexes...>
                         ) -> auto {

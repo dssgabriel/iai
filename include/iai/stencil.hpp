@@ -56,11 +56,13 @@ struct projected_stencil_updater {
   const Binding& binding; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
   Updater& updater;       // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
   template <class Read>
-  auto initialize(Read read) const -> typename Binding::value_type {
+  [[nodiscard]] auto initialize(Read read) const -> typename Binding::value_type {
     if constexpr (Binding::is_inout) {
       return read();
-    } else {
+    } else if constexpr (Binding::has_identity) {
       return typename Binding::value_type(binding.identity());
+    } else {
+      return typename Binding::value_type{};
     }
   }
   template <class Value, class Neighbors>

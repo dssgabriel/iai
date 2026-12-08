@@ -46,7 +46,7 @@ consteval auto binding_contains_axis(const std::size_t axis) -> bool {
 }
 
 template <class Binding>
-consteval auto dimension_for_axis(const std::size_t axis) -> std::size_t {
+constexpr auto dimension_for_axis(const std::size_t axis) noexcept -> std::size_t {
   for (std::size_t dimension = 0; dimension < Binding::axes_type::size; ++dimension) {
     if (Binding::axes_type::values[dimension] == axis) {
       return dimension;
