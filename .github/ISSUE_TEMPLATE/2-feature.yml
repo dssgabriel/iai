@@ -1,0 +1,52 @@
+name: Feature request
+description: Propose a net-new capability or public feature.
+title: 'feat: '
+labels: ["C-feature"]
+assignees:
+  - dssgabriel
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the project would be affected?
+      multiple: true
+      options:
+        - layouts
+        - submdspan
+        - execution
+        - benchmarks
+        - tests
+        - build
+        - ci
+        - docs
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: What problem does this feature solve, or what use case does it enable?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design / API
+      description: >-
+        Describe the proposed behavior, API, or implementation approach.
+    validations:
+      required: true
+  - type: dropdown
+    id: effects
+    attributes:
+      label: Side effects
+      description: >-
+        Will these changes require adaptations outside the primary area (e.g., breaking API changes, test or benchmark updates)?
+      options:
+        - 'yes'
+        - 'no'
+        - unsure
+    validations:
+      required: true

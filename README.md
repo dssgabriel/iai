@@ -8,11 +8,48 @@
 
 <h1 align="center">Iai</h1>
 
-Iai is a header-only C++26 library for physical tiled `std::mdspan` layouts
-(`layout_tiled`) and layout-aware reductions and stencils (`iai`).
+Conventional multidimensional storage does not provide sufficient spatial locality, and optimization techniques such as loop blocking—which improve temporal locality and arithmetic intensity—offer only a partial answer to efficient data movement. Addressing data movement completely requires combining both under a single umbrella: physical tiled storage and a declarative, locality-aware computational model that derives how to best use it.
 
-[Documentation website](https://dssgabriel.github.io/iai/) ·
-[Documentation sources](docs/src/README.md)
+**Iai** is a header-only C++26 library built on `std::mdspan` that unifies both halves into two composable components:
+
+* **`layout_tiled`** — Rank-generic physical tiled layouts (`layout_rtr`, `layout_rtl`, `layout_ltr`, `layout_ltl`) and `std::submdspan` slicing (`layout_tiled_strided`) that bring multidimensional spatial locality directly into `std::mdspan`, usable standalone alongside standard layouts.
+* **`iai`** — A declarative, locality-aware execution layer over caller-owned `std::mdspan` views (`md_map`, `md_copy`, `md_reduce`, `stencil`, and experimental compile-time storage tuning) that expresses computations over named axes and derives execution directly from each operand's layout.
+
+## At a glance
+
+A 2D five-point Jacobi step over caller-owned, physically tiled `std::mdspan` views—with no explicit loops, manual blocking, or tile-boundary indexing:
+
+```cpp
+#include <iai/stencil.hpp>
+#include <layout_tiled/layout_rtr.hpp>
+
+enum Axis : std::size_t { I, J };
+
+using Grid = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<16, 16>>;
+
+void relax(Grid next, Grid curr) {
+  iai::stencil(
+    iai::out<I, J>(next),
+    iai::in<I, J>(curr),
+    iai::cross<2, 1>,
+    [](double& out, auto neighbors) {
+      auto [north, west, center, east, south] = neighbors;
+      out = 0.5 * center + 0.125 * (north + west + east + south);
+    }
+  );
+}
+```
+
+The same declarative model extends to pointwise operations (`iai::md_map`), layout conversions (`iai::md_copy`), and projected multidimensional reductions (`iai::md_reduce`).
+
+## Documentation
+
+Full documentation is available at [dssgabriel.github.io/iai](https://dssgabriel.github.io/iai/):
+
+* [Quick start](https://dssgabriel.github.io/iai/getting-started/quick-start/) and [Build & integration](https://dssgabriel.github.io/iai/getting-started/build/) — compiler requirements, CMake targets, and first steps.
+* [Programming model](https://dssgabriel.github.io/iai/model/motivation/) — motivation and co-design of [physical tiled storage](https://dssgabriel.github.io/iai/model/tiled-layouts/) and [declarative execution](https://dssgabriel.github.io/iai/model/iai/).
+* [API reference](https://dssgabriel.github.io/iai/api/) — tiled layouts, `std::submdspan` slicing, operand bindings, operations, and storage tuning.
+* [Tutorials](https://dssgabriel.github.io/iai/tutorials/) — end-to-end walkthroughs of tiled layouts, copying, mapping, reductions, and stencils.
 
 ## Citation
 
