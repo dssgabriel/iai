@@ -7,7 +7,7 @@ import re
 from tempfile import NamedTemporaryFile
 from time import sleep
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs" / "src"
 STAGE = ROOT / "docs" / "build" / "docs-source"
 REPOSITORY = "https://github.com/dssgabriel/iai/blob/main/"

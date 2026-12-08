@@ -4,7 +4,7 @@
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-OUT_DIR = Path(__file__).resolve().parents[1] / "docs" / "src" / "diagrams"
+OUT_DIR = Path(__file__).resolve().parents[1] / "src" / "diagrams"
 
 SANS = "'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
 MONO = "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace"

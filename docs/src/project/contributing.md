@@ -39,7 +39,7 @@ From the repository root, use `uv` to install the site dependencies in a local e
 ```bash
 uv venv --python 3.13
 uv pip sync docs/src/requirements.txt
-uv run --no-project python scripts/stage-docs.py
+uv run --no-project python docs/scripts/stage-docs.py
 uv run --no-project zensical build -f docs/zensical.toml --clean --strict
 ```
 
@@ -48,7 +48,7 @@ For a live preview, run the staging watcher in one terminal and Zensical in anot
 
 ```bash
 # Terminal 1
-uv run --no-project python scripts/stage-docs.py --watch
+uv run --no-project python docs/scripts/stage-docs.py --watch
 
 # Terminal 2
 uv run --no-project zensical serve -f docs/zensical.toml
