@@ -277,6 +277,22 @@ select_native_tiled_reduction_schedule_from_tile_counts(const std::array<std::si
   }
 }
 
+template <std::size_t Rank, class AllBindings, std::size_t... Is>
+[[nodiscard]] consteval auto
+static_native_tile_counts(const std::array<std::size_t, Rank>& tile_extents, std::index_sequence<Is...>)
+  -> std::array<std::size_t, Rank> {
+  std::array<std::size_t, Rank> counts{};
+  for (std::size_t axis = 0; axis < Rank; ++axis) {
+    const auto merge = [&](const std::size_t extent) -> void {
+      if (extent != std::dynamic_extent) {
+        counts[axis] = extent / tile_extents[axis];
+      }
+    };
+    (merge(static_extent_for_axis<std::tuple_element_t<Is, AllBindings>>(axis)), ...);
+  }
+  return counts;
+}
+
 template <
   class ReductionAxes,
   native_tiled_reduction_override Override = native_tiled_reduction_override::automatic,
@@ -292,24 +308,13 @@ template <
     return ((std::tuple_element_t<Is, all_bindings_type>::view_type::rank_dynamic() == 0) && ...);
   }(binding_indexes{});
   if constexpr (all_static) {
-    constexpr auto tile_counts = [tile_extents]<std::size_t... Is>(std::index_sequence<Is...>) consteval -> auto {
-      std::array<std::size_t, rank> counts{};
-      for (std::size_t axis = 0; axis < rank; ++axis) {
-        const auto merge = [&](std::size_t extent) -> auto {
-          if (extent != std::dynamic_extent) {
-            counts[axis] = extent / tile_extents[axis];
-          }
-        };
-        (merge(static_extent_for_axis<std::tuple_element_t<Is, all_bindings_type>>(axis)), ...);
-      }
-      return counts;
-    }(binding_indexes{});
-    constexpr auto schedule = select_native_tiled_reduction_schedule_from_tile_counts<
-      ReductionAxes,
-      Output,
-      InputTuple,
-      Override,
-      CachePolicy>(tile_counts);
+    constexpr auto tile_counts = static_native_tile_counts<rank, all_bindings_type>(tile_extents, binding_indexes{});
+    constexpr auto schedule    = select_native_tiled_reduction_schedule_from_tile_counts<
+         ReductionAxes,
+         Output,
+         InputTuple,
+         Override,
+         CachePolicy>(tile_counts);
     return schedule;
   } else {
     const auto all_bindings = std::tuple_cat(std::tuple{output}, inputs);
