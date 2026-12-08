@@ -31,13 +31,15 @@ Operands can also use the same lazy bindings as `md_reduce`:
 
 ```cpp
 auto in_v  = iai::in<I, J>(input);
-auto out_v = iai::out<I, J>(output, 0.0);
+auto out_v = iai::out<I, J>(output); // or iai::out<I, J>(output, 0.0)
 iai::stencil<I, J>(out_v, in_v, cross, updater);
 // Axes may also be inferred: iai::stencil(out_v, in_v, cross, updater).
 ```
 
-For a projected output, its identity initializes each admitted result before the
-callback. With `iai::inout<I,J>(output)`, the previous output at that coordinate
+For a projected output, 1-argument `iai::out<I, J>(output)` value-initializes
+each admitted result before the callback, while 2-argument
+`iai::out<I, J>(output, identity)` initializes it from the supplied identity.
+With `iai::inout<I,J>(output)`, the previous output at that coordinate
 initializes the result instead. Excluded boundary elements remain untouched in
 both cases. Creating a binding performs no element accesses, allocation, or
 execution planning. The current stencil overloads require matching canonical

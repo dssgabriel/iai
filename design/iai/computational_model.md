@@ -40,9 +40,11 @@ Neither storage nor loop transformation suffices on its own:
 Unlike optimized BLAS libraries that reconcile layout mismatches via implicit
 runtime packing into temporary panels, Iai **does not pack or allocate operand
 storage implicitly**. Instead, native tiled mappings (`layout_tiled`) express
-ahead-of-time physical organization, and Iai derives cache-block, physical-tile,
+ahead-of-time physical organization, Iai derives cache-block, physical-tile,
 and register-fragment traversals that exploit whatever mappings the caller
-supplies.
+supplies, and explicit caller-invoked layout conversions, retiling, and
+transpositions are expressed directly through `md_copy` (or `md_map`) over
+caller-owned storage.
 
 ## 2. Bridging storage and computation
 
@@ -70,15 +72,19 @@ layout-aware multidimensional execution
 
 1. **Multidimensional index space & operation semantics** describe *what* is
    computed: named logical axes, free vs. reduction axes (`md_reduce`),
-   neighborhood shifts (`stencil`), or pointwise transformations (`md_map`),
-   together with an opaque caller-supplied updater.
+   neighborhood shifts (`stencil`), pure value-returning pointwise and
+   broadcast transformations (`md_map`), or bijective layout-aware copies,
+   retiling, and transpositions (`md_copy`), together with an opaque
+   caller-supplied updater where applicable.
 2. **Storage mappings** (`std::mdspan` layouts) describe *where* operand
-   coordinates reside in the linear storage space (`strided` or natively
-   `tiled`).
+   coordinates reside in the linear storage space (`strided`, natively `tiled`,
+   or strided tiled views produced by `std::submdspan`).
 3. **Operand bindings and axis projections** relate operation axes to each
-   operand's dimensions and specify its role (`in`, `out` with identity, or
-   `inout`). Bindings are purely declarative and lazy: constructing a binding
-   neither moves data nor performs work.
+   operand's dimensions and specify its role (`in`, write-only `out` without an
+   identity for `md_map`/`md_copy`/`stencil`, initialized `out` with an
+   explicit identity for `md_reduce`/`stencil`, or read-modify-write `inout`).
+   Bindings are purely declarative and lazy: constructing a binding neither
+   moves data nor performs work.
 
 Composing the axis projections (and any stencil shifts) with each operand's
 storage mapping gives Iai the exact geometric relationship between problem
@@ -95,9 +101,13 @@ arithmetic.
   static layout/neighborhood recipes plus once-per-call dynamic geometry), and
   **execution** (consuming immutable plan metadata over caller-owned storage).
 - **Independent outputs and opaque updaters:** The current model targets
-  independent output coordinates (non-overlapping input/output for stencils).
-  The planner may choose traversal and reduction contribution order, but never
-  rewrites the updater or assumes algebraic traits.
+  independent output coordinates (disjoint input/output storage, or exact
+  pointwise in-place aliasing with identical mappings and axis projections for
+  `md_map` and self-copy no-op for `md_copy`). The planner may choose traversal
+  and reduction contribution order, but never rewrites the updater or assumes
+  algebraic traits. Only `md_copy` has explicit copy semantics authorizing a
+  bulk `std::memcpy` specialization on identical dense mappings of trivially
+  copyable types.
 
 ## 3. Physical tiling and YASK folding as co-design
 
