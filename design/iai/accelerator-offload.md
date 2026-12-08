@@ -1,6 +1,9 @@
-# GPU execution and possible semantic operations
+# RFC 28: Accelerator offload and GPU execution
 
-## Status and scope
+- **Tracking issue:** [#28](https://github.com/dssgabriel/iai/issues/28)
+- **Status:** Proposal
+
+## Scope
 
 This document records a possible NVIDIA GPU backend for Iai. It is a future
 design direction, not part of the current Phase 2 implementation. Phase 2
@@ -114,14 +117,14 @@ its order.
 
 The dispatch hierarchy should remain structural:
 
-```text
-md_reduce expression
-  -> axis, extent, alias, and mapping validation
-  -> backend policy
-  -> semantic operation classification
-  -> schedule and residual-layout selection
-  -> generic scalar/CUDA-core fragment executor
-     or compatible accelerated operation executor
+```mermaid
+flowchart TD
+    Expression["md_reduce expression"] --> Validate["Validate axes, extents, aliasing, and mappings"]
+    Validate --> Backend["Select backend policy"]
+    Backend --> Classify["Classify semantic operation"]
+    Classify --> Schedule["Select schedule and residual layouts"]
+    Schedule --> Generic["Generic scalar or CUDA-core executor"]
+    Schedule --> Accelerated["Compatible accelerated executor"]
 ```
 
 The backend MUST NOT contain branches such as `if GEMM` or `if tensor

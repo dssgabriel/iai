@@ -1,0 +1,264 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 210" width="840" height="210" role="img" aria-label="Four tiled storage orders for a 4x6 array with 2x3 tiles">
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5"
+            markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f1f5f9"/>
+    </marker>
+    <marker id="arrow-accent-dark" viewBox="0 0 10 10" refX="8" refY="5"
+            markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#ff6e30"/>
+    </marker>
+  </defs>
+  <text x="111.0" y="18.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central">layout_rtr&lt;2, 3&gt;</text>
+  <rect x="21.0" y="42.0" width="90.0" height="60.0" fill="#193247"/>
+  <line x1="21.0" y1="42.0" x2="21.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="51.0" y1="42.0" x2="51.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="81.0" y1="42.0" x2="81.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="42.0" x2="111.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="21.0" y1="42.0" x2="111.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="21.0" y1="72.0" x2="111.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="21.0" y1="102.0" x2="111.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="22.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#56b4e9" stroke-width="1.8"/>
+  <text x="36.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">0</text>
+  <text x="66.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">1</text>
+  <text x="96.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">2</text>
+  <text x="36.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">3</text>
+  <text x="66.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">4</text>
+  <text x="96.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">5</text>
+  <rect x="111.0" y="42.0" width="90.0" height="60.0" fill="#3e2233"/>
+  <line x1="111.0" y1="42.0" x2="111.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="141.0" y1="42.0" x2="141.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="171.0" y1="42.0" x2="171.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="201.0" y1="42.0" x2="201.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="42.0" x2="201.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="72.0" x2="201.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="102.0" x2="201.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="112.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#e08ec0" stroke-width="1.8"/>
+  <text x="126.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">6</text>
+  <text x="156.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">7</text>
+  <text x="186.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">8</text>
+  <text x="126.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">9</text>
+  <text x="156.0" y="87.0" fill="#ff9266" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">10</text>
+  <text x="186.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">11</text>
+  <rect x="21.0" y="102.0" width="90.0" height="60.0" fill="#15362e"/>
+  <line x1="21.0" y1="102.0" x2="21.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="51.0" y1="102.0" x2="51.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="81.0" y1="102.0" x2="81.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="102.0" x2="111.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="21.0" y1="102.0" x2="111.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="21.0" y1="132.0" x2="111.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="21.0" y1="162.0" x2="111.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="22.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#4fd1a5" stroke-width="1.8"/>
+  <text x="36.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">12</text>
+  <text x="66.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">13</text>
+  <text x="96.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">14</text>
+  <text x="36.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">15</text>
+  <text x="66.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">16</text>
+  <text x="96.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">17</text>
+  <rect x="111.0" y="102.0" width="90.0" height="60.0" fill="#3b3319"/>
+  <line x1="111.0" y1="102.0" x2="111.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="141.0" y1="102.0" x2="141.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="171.0" y1="102.0" x2="171.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="201.0" y1="102.0" x2="201.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="102.0" x2="201.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="132.0" x2="201.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="111.0" y1="162.0" x2="201.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="112.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#f0d861" stroke-width="1.8"/>
+  <text x="126.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">18</text>
+  <text x="156.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">19</text>
+  <text x="186.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">20</text>
+  <text x="126.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">21</text>
+  <text x="156.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">22</text>
+  <text x="186.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">23</text>
+  <rect x="142.0" y="73.0" width="28.0" height="28.0" fill="none" stroke="#ff6e30" stroke-width="2.4"/>
+  <text x="111.0" y="186.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="400" text-anchor="middle" dominant-baseline="central">Right / right · (1,4) → 10</text>
+  <text x="317.0" y="18.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central">layout_rtl&lt;2, 3&gt;</text>
+  <rect x="227.0" y="42.0" width="90.0" height="60.0" fill="#193247"/>
+  <line x1="227.0" y1="42.0" x2="227.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="257.0" y1="42.0" x2="257.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="287.0" y1="42.0" x2="287.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="42.0" x2="317.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="227.0" y1="42.0" x2="317.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="227.0" y1="72.0" x2="317.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="227.0" y1="102.0" x2="317.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="228.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#56b4e9" stroke-width="1.8"/>
+  <text x="242.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">0</text>
+  <text x="272.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">2</text>
+  <text x="302.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">4</text>
+  <text x="242.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">1</text>
+  <text x="272.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">3</text>
+  <text x="302.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">5</text>
+  <rect x="317.0" y="42.0" width="90.0" height="60.0" fill="#3e2233"/>
+  <line x1="317.0" y1="42.0" x2="317.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="347.0" y1="42.0" x2="347.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="377.0" y1="42.0" x2="377.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="407.0" y1="42.0" x2="407.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="42.0" x2="407.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="72.0" x2="407.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="102.0" x2="407.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="318.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#e08ec0" stroke-width="1.8"/>
+  <text x="332.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">6</text>
+  <text x="362.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">8</text>
+  <text x="392.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">10</text>
+  <text x="332.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">7</text>
+  <text x="362.0" y="87.0" fill="#ff9266" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">9</text>
+  <text x="392.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">11</text>
+  <rect x="227.0" y="102.0" width="90.0" height="60.0" fill="#15362e"/>
+  <line x1="227.0" y1="102.0" x2="227.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="257.0" y1="102.0" x2="257.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="287.0" y1="102.0" x2="287.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="102.0" x2="317.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="227.0" y1="102.0" x2="317.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="227.0" y1="132.0" x2="317.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="227.0" y1="162.0" x2="317.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="228.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#4fd1a5" stroke-width="1.8"/>
+  <text x="242.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">12</text>
+  <text x="272.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">14</text>
+  <text x="302.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">16</text>
+  <text x="242.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">13</text>
+  <text x="272.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">15</text>
+  <text x="302.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">17</text>
+  <rect x="317.0" y="102.0" width="90.0" height="60.0" fill="#3b3319"/>
+  <line x1="317.0" y1="102.0" x2="317.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="347.0" y1="102.0" x2="347.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="377.0" y1="102.0" x2="377.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="407.0" y1="102.0" x2="407.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="102.0" x2="407.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="132.0" x2="407.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="317.0" y1="162.0" x2="407.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="318.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#f0d861" stroke-width="1.8"/>
+  <text x="332.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">18</text>
+  <text x="362.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">20</text>
+  <text x="392.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">22</text>
+  <text x="332.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">19</text>
+  <text x="362.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">21</text>
+  <text x="392.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">23</text>
+  <rect x="348.0" y="73.0" width="28.0" height="28.0" fill="none" stroke="#ff6e30" stroke-width="2.4"/>
+  <text x="317.0" y="186.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="400" text-anchor="middle" dominant-baseline="central">Right / left · col stride 2</text>
+  <text x="523.0" y="18.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central">layout_ltr&lt;2, 3&gt;</text>
+  <rect x="433.0" y="42.0" width="90.0" height="60.0" fill="#193247"/>
+  <line x1="433.0" y1="42.0" x2="433.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="463.0" y1="42.0" x2="463.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="493.0" y1="42.0" x2="493.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="42.0" x2="523.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="433.0" y1="42.0" x2="523.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="433.0" y1="72.0" x2="523.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="433.0" y1="102.0" x2="523.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="434.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#56b4e9" stroke-width="1.8"/>
+  <text x="448.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">0</text>
+  <text x="478.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">1</text>
+  <text x="508.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">2</text>
+  <text x="448.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">3</text>
+  <text x="478.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">4</text>
+  <text x="508.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">5</text>
+  <rect x="523.0" y="42.0" width="90.0" height="60.0" fill="#15362e"/>
+  <line x1="523.0" y1="42.0" x2="523.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="553.0" y1="42.0" x2="553.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="583.0" y1="42.0" x2="583.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="613.0" y1="42.0" x2="613.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="42.0" x2="613.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="72.0" x2="613.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="102.0" x2="613.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="524.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#4fd1a5" stroke-width="1.8"/>
+  <text x="538.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">12</text>
+  <text x="568.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">13</text>
+  <text x="598.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">14</text>
+  <text x="538.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">15</text>
+  <text x="568.0" y="87.0" fill="#ff9266" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">16</text>
+  <text x="598.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">17</text>
+  <rect x="433.0" y="102.0" width="90.0" height="60.0" fill="#3e2233"/>
+  <line x1="433.0" y1="102.0" x2="433.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="463.0" y1="102.0" x2="463.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="493.0" y1="102.0" x2="493.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="102.0" x2="523.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="433.0" y1="102.0" x2="523.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="433.0" y1="132.0" x2="523.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="433.0" y1="162.0" x2="523.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="434.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#e08ec0" stroke-width="1.8"/>
+  <text x="448.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">6</text>
+  <text x="478.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">7</text>
+  <text x="508.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">8</text>
+  <text x="448.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">9</text>
+  <text x="478.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">10</text>
+  <text x="508.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">11</text>
+  <rect x="523.0" y="102.0" width="90.0" height="60.0" fill="#3b3319"/>
+  <line x1="523.0" y1="102.0" x2="523.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="553.0" y1="102.0" x2="553.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="583.0" y1="102.0" x2="583.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="613.0" y1="102.0" x2="613.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="102.0" x2="613.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="132.0" x2="613.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="523.0" y1="162.0" x2="613.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="524.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#f0d861" stroke-width="1.8"/>
+  <text x="538.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">18</text>
+  <text x="568.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">19</text>
+  <text x="598.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">20</text>
+  <text x="538.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">21</text>
+  <text x="568.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">22</text>
+  <text x="598.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">23</text>
+  <rect x="554.0" y="73.0" width="28.0" height="28.0" fill="none" stroke="#ff6e30" stroke-width="2.4"/>
+  <text x="523.0" y="186.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="400" text-anchor="middle" dominant-baseline="central">Left / right · row stride 3</text>
+  <text x="729.0" y="18.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central">layout_ltl&lt;2, 3&gt;</text>
+  <rect x="639.0" y="42.0" width="90.0" height="60.0" fill="#193247"/>
+  <line x1="639.0" y1="42.0" x2="639.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="669.0" y1="42.0" x2="669.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="699.0" y1="42.0" x2="699.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="42.0" x2="729.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="639.0" y1="42.0" x2="729.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="639.0" y1="72.0" x2="729.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="639.0" y1="102.0" x2="729.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="640.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#56b4e9" stroke-width="1.8"/>
+  <text x="654.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">0</text>
+  <text x="684.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">2</text>
+  <text x="714.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">4</text>
+  <text x="654.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">1</text>
+  <text x="684.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">3</text>
+  <text x="714.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">5</text>
+  <rect x="729.0" y="42.0" width="90.0" height="60.0" fill="#15362e"/>
+  <line x1="729.0" y1="42.0" x2="729.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="759.0" y1="42.0" x2="759.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="789.0" y1="42.0" x2="789.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="819.0" y1="42.0" x2="819.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="42.0" x2="819.0" y2="42.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="72.0" x2="819.0" y2="72.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="102.0" x2="819.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="730.0" y="43.0" width="88.0" height="58.0" fill="none" stroke="#4fd1a5" stroke-width="1.8"/>
+  <text x="744.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">12</text>
+  <text x="774.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">14</text>
+  <text x="804.0" y="57.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">16</text>
+  <text x="744.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">13</text>
+  <text x="774.0" y="87.0" fill="#ff9266" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" text-anchor="middle" dominant-baseline="central">15</text>
+  <text x="804.0" y="87.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">17</text>
+  <rect x="639.0" y="102.0" width="90.0" height="60.0" fill="#3e2233"/>
+  <line x1="639.0" y1="102.0" x2="639.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="669.0" y1="102.0" x2="669.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="699.0" y1="102.0" x2="699.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="102.0" x2="729.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="639.0" y1="102.0" x2="729.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="639.0" y1="132.0" x2="729.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="639.0" y1="162.0" x2="729.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="640.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#e08ec0" stroke-width="1.8"/>
+  <text x="654.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">6</text>
+  <text x="684.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">8</text>
+  <text x="714.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">10</text>
+  <text x="654.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">7</text>
+  <text x="684.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">9</text>
+  <text x="714.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">11</text>
+  <rect x="729.0" y="102.0" width="90.0" height="60.0" fill="#3b3319"/>
+  <line x1="729.0" y1="102.0" x2="729.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="759.0" y1="102.0" x2="759.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="789.0" y1="102.0" x2="789.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="819.0" y1="102.0" x2="819.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="102.0" x2="819.0" y2="102.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="132.0" x2="819.0" y2="132.0" stroke="#475569" stroke-width="0.7"/>
+  <line x1="729.0" y1="162.0" x2="819.0" y2="162.0" stroke="#475569" stroke-width="0.7"/>
+  <rect x="730.0" y="103.0" width="88.0" height="58.0" fill="none" stroke="#f0d861" stroke-width="1.8"/>
+  <text x="744.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">18</text>
+  <text x="774.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">20</text>
+  <text x="804.0" y="117.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">22</text>
+  <text x="744.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">19</text>
+  <text x="774.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">21</text>
+  <text x="804.0" y="147.0" fill="#f1f5f9" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="400" text-anchor="middle" dominant-baseline="central">23</text>
+  <rect x="760.0" y="73.0" width="28.0" height="28.0" fill="none" stroke="#ff6e30" stroke-width="2.4"/>
+  <text x="729.0" y="186.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="400" text-anchor="middle" dominant-baseline="central">Left / left · (1,4) → 15</text>
+</svg>

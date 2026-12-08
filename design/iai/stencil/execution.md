@@ -1,8 +1,8 @@
 # Stencil execution internals
 
 These notes describe the current single-application executor. Public contracts
-and usage are in the [stencil guide](../../../docs/stencil.md); pattern definitions
-are in the [neighborhood reference](../../../docs/stencil-patterns.md). See the
+and usage are in the [stencil guide](../../../docs/src/api/stencil.md); pattern definitions
+are in the [neighborhood reference](../../../docs/src/api/stencil.md#defining-point-sets). See the
 [design index](../../README.md) for overall architecture and related docs.
 
 ## Operation, preparation and execution

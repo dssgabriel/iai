@@ -1,0 +1,67 @@
+name: Documentation
+
+on:
+  pull_request:
+    branches: [main]
+    paths: &docs_paths
+      - 'docs/**'
+      - 'design/**'
+      - 'tests/layout_tiled/doc_examples.test.cpp'
+      - 'scripts/stage-docs.py'
+      - 'scripts/generate-diagrams.py'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths: *docs_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('docs-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+      - name: Setup Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v6.0.0
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7.6.0
+        with:
+          enable-cache: false
+      - name: Build site
+        run: |
+          uv venv --python 3.13
+          uv pip sync docs/src/requirements.txt
+          uv run --no-project python scripts/stage-docs.py
+          uv run --no-project zensical build -f docs/zensical.toml --clean --strict
+          test -f docs/build/site/index.html
+      - name: Upload artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: docs/build/site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5.0.1

@@ -58,6 +58,7 @@ endif()
 set(
   ALL_TESTS
   common
+  doc_examples
   layout_ltl
   layout_ltr
   layout_rtl
@@ -96,7 +97,7 @@ foreach(test ${ALL_TESTS})
       CXX_EXTENSIONS
         OFF
   )
-  if(test MATCHES "^iai")
+  if(test MATCHES "^iai" OR test STREQUAL "doc_examples")
     target_link_libraries(layout_tiled.tests.${test} PRIVATE iai::iai)
   endif()
   target_link_libraries(

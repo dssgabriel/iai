@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 290" width="680" height="290" role="img" aria-label="Five-point stencil input reuse across adjacent row updates">
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5"
+            markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#f1f5f9"/>
+    </marker>
+    <marker id="arrow-accent-dark" viewBox="0 0 10 10" refX="8" refY="5"
+            markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#ff6e30"/>
+    </marker>
+  </defs>
+  <text x="194.0" y="18.0" fill="#f1f5f9" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central">Step t: update (3, 2)</text>
+  <rect x="96.0" y="42.0" width="196.0" height="196.0" fill="#1c1917"/>
+  <rect x="152.0" y="126.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="124.0" y="126.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="180.0" y="126.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="152.0" y="98.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="152.0" y="154.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <line x1="96.0" y1="42.0" x2="96.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="124.0" y1="42.0" x2="124.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="152.0" y1="42.0" x2="152.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="180.0" y1="42.0" x2="180.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="208.0" y1="42.0" x2="208.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="236.0" y1="42.0" x2="236.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="264.0" y1="42.0" x2="264.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="292.0" y1="42.0" x2="292.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="42.0" x2="292.0" y2="42.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="70.0" x2="292.0" y2="70.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="98.0" x2="292.0" y2="98.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="126.0" x2="292.0" y2="126.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="154.0" x2="292.0" y2="154.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="182.0" x2="292.0" y2="182.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="210.0" x2="292.0" y2="210.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="96.0" y1="238.0" x2="292.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <rect x="96.0" y="42.0" width="196.0" height="196.0" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+  <polygon points="152.0,98.0 180.0,98.0 180.0,126.0 208.0,126.0 208.0,154.0 180.0,154.0 180.0,182.0 152.0,182.0 152.0,154.0 124.0,154.0 124.0,126.0 152.0,126.0" fill="none" stroke="#ff6e30" stroke-width="1.7" stroke-dasharray="5,3"/>
+  <line x1="138.0" y1="140.0" x2="194.0" y2="140.0" stroke="#f1f5f9" stroke-width="1.8"/>
+  <line x1="166.0" y1="112.0" x2="166.0" y2="168.0" stroke="#f1f5f9" stroke-width="1.8"/>
+  <circle cx="138.0" cy="140.0" r="4.5" fill="#f1f5f9"/>
+  <circle cx="194.0" cy="140.0" r="4.5" fill="#f1f5f9"/>
+  <circle cx="166.0" cy="112.0" r="4.5" fill="#f1f5f9"/>
+  <circle cx="166.0" cy="168.0" r="4.5" fill="#f1f5f9"/>
+  <circle cx="166.0" cy="140.0" r="6.5" fill="#1c1917" stroke="#ff6e30" stroke-width="2.4"/>
+  <text x="486.0" y="18.0" fill="#f1f5f9" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.5" font-weight="600" text-anchor="middle" dominant-baseline="central">Step t + 1: update (3, 3) — 2 of 5 inputs reused</text>
+  <rect x="388.0" y="42.0" width="196.0" height="196.0" fill="#1c1917"/>
+  <rect x="444.0" y="126.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="416.0" y="126.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="472.0" y="126.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="444.0" y="98.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <rect x="444.0" y="154.0" width="28.0" height="28.0" fill="#4d2514"/>
+  <line x1="388.0" y1="42.0" x2="388.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="416.0" y1="42.0" x2="416.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="444.0" y1="42.0" x2="444.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="472.0" y1="42.0" x2="472.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="500.0" y1="42.0" x2="500.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="528.0" y1="42.0" x2="528.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="556.0" y1="42.0" x2="556.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="584.0" y1="42.0" x2="584.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="42.0" x2="584.0" y2="42.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="70.0" x2="584.0" y2="70.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="98.0" x2="584.0" y2="98.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="126.0" x2="584.0" y2="126.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="154.0" x2="584.0" y2="154.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="182.0" x2="584.0" y2="182.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="210.0" x2="584.0" y2="210.0" stroke="#475569" stroke-width="0.8"/>
+  <line x1="388.0" y1="238.0" x2="584.0" y2="238.0" stroke="#475569" stroke-width="0.8"/>
+  <rect x="388.0" y="42.0" width="196.0" height="196.0" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+  <polygon points="444.0,98.0 472.0,98.0 472.0,126.0 500.0,126.0 500.0,154.0 472.0,154.0 472.0,182.0 444.0,182.0 444.0,154.0 416.0,154.0 416.0,126.0 444.0,126.0" fill="none" stroke="#ff6e30" stroke-width="1.7" stroke-dasharray="5,3"/>
+  <line x1="458.0" y1="140.0" x2="514.0" y2="140.0" stroke="#f1f5f9" stroke-width="1.8"/>
+  <line x1="486.0" y1="112.0" x2="486.0" y2="168.0" stroke="#f1f5f9" stroke-width="1.8"/>
+  <circle cx="458.0" cy="140.0" r="4.5" fill="#ff6e30"/>
+  <circle cx="514.0" cy="140.0" r="4.5" fill="#f1f5f9"/>
+  <circle cx="486.0" cy="112.0" r="4.5" fill="#f1f5f9"/>
+  <circle cx="486.0" cy="168.0" r="4.5" fill="#f1f5f9"/>
+  <circle cx="486.0" cy="140.0" r="6.5" fill="#1c1917" stroke="#ff6e30" stroke-width="2.4"/>
+  <line x1="310.0" y1="140.0" x2="370.0" y2="140.0" stroke="#f1f5f9" stroke-width="2" marker-end="url(#arrow-dark)"/>
+  <text x="340.0" y="126.0" fill="#a8a29e" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="400" text-anchor="middle" dominant-baseline="central">+1 col</text>
+  <rect x="108" y="259" width="16" height="14" fill="#4d2514" stroke="#ff6e30" stroke-width="1.4" stroke-dasharray="3,2"/>
+  <text x="132.0" y="266.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="400" text-anchor="start" dominant-baseline="central">Cached from step t</text>
+  <circle cx="290" cy="266" r="5.5" fill="#1c1917" stroke="#ff6e30" stroke-width="2.2"/>
+  <text x="304.0" y="266.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="400" text-anchor="start" dominant-baseline="central">Output / center</text>
+  <circle cx="430" cy="266" r="4.5" fill="#ff6e30"/>
+  <text x="442.0" y="266.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="400" text-anchor="start" dominant-baseline="central">Reused neighbor</text>
+  <circle cx="568" cy="266" r="4.5" fill="#f1f5f9"/>
+  <text x="580.0" y="266.0" fill="#a8a29e" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="400" text-anchor="start" dominant-baseline="central">New fetch</text>
+</svg>

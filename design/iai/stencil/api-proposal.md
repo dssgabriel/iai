@@ -1,10 +1,11 @@
-# Stencil API ergonomics and multi-step execution
+# RFC 53: Stencil API ergonomics and multi-step execution
 
-Status: partial implementation, 2026-11-03. The `cross`, `star` and `box`
-shortcuts in section 2, compact brace/tuple-like declarations and
-`stencil<points>` are implemented. Multi-step execution remains proposed. The brace-deduction
-mechanism has been checked with GCC and Clang in C++23 mode. The current API is
-documented in [stencil.md](../../../docs/stencil.md).
+- **Tracking issue:** [#53](https://github.com/dssgabriel/iai/issues/53)
+- **Status:** Partial implementation, 2026-11-03. The `cross`, `star` and `box`
+  shortcuts in section 2, compact brace/tuple-like declarations and
+  `stencil<points>` are implemented. Multi-step execution remains proposed. The
+  brace-deduction mechanism has been checked with GCC and Clang in C++23 mode.
+  The current API is documented in [stencil.md](../../../docs/src/api/stencil.md).
 
 ## 1. Compact neighborhoods
 
@@ -63,7 +64,7 @@ stays compatible but ceases to be the primary introductory example.
 Implemented: `iai::cross<Rank, Order>`, `iai::star<Rank, Order>` and
 `iai::box<Rank, Order>`, with order defaulting to one. Their agreed geometry,
 lexicographic ordering, point counts, axes and defining diagrams are maintained
-in the public [pattern reference](../../../docs/stencil-patterns.md).
+in the public [pattern reference](../../../docs/src/api/stencil.md#defining-point-sets).
 
 These descriptors already preserve static metadata through the existing
 single-step executor. Axis rebinding for a different valid permutation remains
@@ -162,6 +163,14 @@ time-blocked output cores with expanded dependency halos in per-worker scratch:
    A barrier completes all readers/writers before swapping global roles.
 4. Process the remaining logical steps with a shortened batch and return the
    actual current state.
+
+```mermaid
+flowchart TD
+    Read["Read the core and its dependency halo"]
+    Read --> Advance["Advance local time levels over shrinking regions"]
+    Advance --> Store["Publish the owned core"]
+    Store --> Swap["Synchronize workers and swap buffers"]
+```
 
 The cost model must include scratch copies, enlarged halos, redundant arithmetic,
 stores and barriers. A depth of four can be unattractive for a wide neighborhood;

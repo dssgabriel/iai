@@ -4,7 +4,7 @@ At N=128 the recommended layout reduced batched contraction median
 time from 9.702 ms to 5.707 ms, a 41.2% reduction. The other three
 workloads selected their stock layout and schedule. Their median
 differences ranged from 0.3% lower to 1.4% higher and remain
-unresolved. [Storage recommendation API](../../../docs/tuning.md)
+unresolved. [Storage recommendation API](../../../docs/src/api/tuning.md)
 
 ## Matched driver results
 

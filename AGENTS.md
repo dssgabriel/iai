@@ -8,9 +8,9 @@ execution primitives (`iai`).
 - `include/layout_tiled/` — Tiled `mdspan` layouts (`layout_{right,left}_tiled_{right,left}`, `layout_tiled_strided`, `submdspan_mapping`).
 - `include/iai/` — Layout-aware execution (`md_reduce`, `stencil`, storage tuning) built on `layout_tiled`.
 - `tests/layout_tiled/` — GoogleTest suite for both `layout_tiled` and `iai`.
-- `examples/` — Per-layout usage examples.
+- `tests/layout_tiled/doc_examples.test.cpp` — CTest-backed documentation examples.
 - `benchmarks/` — Microbenchmarks (`gemm`, `gemv`, `tensor_contraction`, `stencil_2d`, `stencil_3d`) and recorded performance reports (`benchmarks/reports/`).
-- `docs/` — User-facing API guides (`docs/README.md`).
+- `docs/src/` — User-facing API guides (`docs/src/README.md`).
 - `design/` — Living architecture, computational model, RFCs, and internal design notes mirroring `include/` (`design/README.md`).
 - `cmake/`, `.github/workflows/` — CMake install config and CI (`build.yml`, `lint.yml`).
 
@@ -29,7 +29,7 @@ Start at `design/README.md` before making architectural or performance changes:
 - `benchmarks/reports/README.md` — Point-in-time empirical benchmark and assembly analyses.
 
 Proposals and future-work sections describe intended designs, not implemented
-public APIs; verify current behavior against `include/`, `tests/`, and `docs/`.
+public APIs; verify current behavior against `include/`, `tests/`, and `docs/src/`.
 
 ## Build and test
 
@@ -66,7 +66,7 @@ ctest --test-dir build -C Release --output-on-failure
 Key CMake options:
 
 - `IAI_ENABLE_KOKKOS_MDSPAN=ON|OFF` — Default `ON` (fetches Kokkos `mdspan`); set `OFF` to use the standard library's C++26 `<mdspan>` (with automatic `std::submdspan` detection).
-- `IAI_BUILD_TESTS`, `IAI_BUILD_EXAMPLES`, `IAI_BUILD_BENCHMARKS` — Toggle suites (all `OFF` by default).
+- `IAI_BUILD_TESTS`, `IAI_BUILD_BENCHMARKS` — Toggle suites (all `OFF` by default).
 - `IAI_BENCH_ENABLE_CHECKS`, `IAI_BENCH_ENABLE_OMP`, `IAI_BENCH_ENABLE_BLAS` — Benchmark controls.
 - `IAI_ENABLE_DEVICE_OFFLOAD` — Optional CUDA/HIP support (`OFF` by default).
 
@@ -92,5 +92,5 @@ CI (`.github/workflows/lint.yml`) also runs `clang-tidy` using `.clang-tidy`
 - **Compilers:** Target GCC and Clang only (Linux/macOS, C++26). Do not add MSVC support or workarounds (`_MSC_VER`, `__forceinline`, etc.).
 - **Verification:** Test code changes with both **GCC and Clang** in **Debug and Release** (watch for Release-only warnings), aim for 0 `clang-tidy` warnings, and ensure `pre-commit` passes.
 - **Commits:** Use Conventional Commits (`feat(iai): ...`, `perf(bench): ...`, `docs: ...`) and include a `Signed-off-by:` trailer (DCO).
-- **Docs placement:** Put current public API documentation in `docs/`, durable architecture/model/RFC notes in `design/`, and empirical performance reports in `benchmarks/reports/`. Avoid committing ephemeral session plans or intermediate debug logs.
+- **Docs placement:** Put current public API documentation in `docs/src/`, durable architecture/model/RFC notes in `design/`, and empirical performance reports in `benchmarks/reports/`. Avoid committing ephemeral session plans or intermediate debug logs.
 - **Optional tooling:** Standard `git` and the GitHub web UI are all that is required; colocated `jj` (Jujutsu) and the `gh` CLI can optionally be used when convenient for rebasing branches or managing PRs.
