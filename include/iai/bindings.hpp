@@ -32,6 +32,14 @@ template <std::size_t... Axes, class View>
   return projected_input_view<View, Axes...>(view);
 }
 
+/// Lazily bind a write-only output mdspan whose dimensions project onto `Axes...`.
+/// Suitable for overwrite-only operations such as `md_map` and `md_copy`.
+template <std::size_t... Axes, class View>
+  requires detail::valid_uninitialized_output_binding<View, detail::axis_list<Axes...>>
+[[nodiscard]] constexpr auto out(View view) {
+  return projected_output_view<View, detail::no_identity_t, Axes...>(view);
+}
+
 /// Lazily bind a tiled output and an identity used to initialize each result.
 /// Constructing the binding does not access elements or enumerate execution work.
 template <std::size_t... Axes, class View, class Identity>

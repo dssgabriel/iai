@@ -19,13 +19,14 @@ target_sources(
     FILE_SET iai_public_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
-    FILES bindings.hpp md_reduce.hpp neighborhood.hpp stencil.hpp tuning.hpp
+    FILES bindings.hpp md_map.hpp md_reduce.hpp neighborhood.hpp stencil.hpp tuning.hpp
     FILE_SET iai_detail_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
     FILES
       detail/access_transform.hpp
       detail/projected_view.hpp
+      detail/md_map.hpp
       detail/md_reduce.hpp
       detail/layout_tiled_mapping.hpp
       detail/native_tiled_blocked_fragment_reduce.hpp
