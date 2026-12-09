@@ -13,4 +13,5 @@
 
 - [ ] Tests are up-to-date
 - [ ] Documentation is up-to-date
+- [ ] `CHANGELOG.md` updated under `[Unreleased]` (if user-facing)
 - [ ] `pre-commit` passes and commits include a DCO `Signed-off-by:` trailer
