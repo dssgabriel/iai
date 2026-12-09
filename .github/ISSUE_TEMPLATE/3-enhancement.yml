@@ -1,0 +1,47 @@
+name: Enhancement
+description: Propose an improvement to an existing feature, ergonomics, or workflow.
+title: 'enhance: '
+labels: ["C-enhancement"]
+assignees:
+  - dssgabriel
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the project would be affected?
+      multiple: true
+      options:
+        - layouts
+        - submdspan
+        - execution
+        - benchmarks
+        - tests
+        - build
+        - ci
+        - docs
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed changes
+      description: >-
+        Explain the improvement and how you think it should be implemented.
+      placeholder: >-
+        Improve X to do Y, or update internal implementation of Y to use Z.
+    validations:
+      required: true
+  - type: dropdown
+    id: effects
+    attributes:
+      label: Side effects
+      description: >-
+        Will these changes require adaptations outside the primary area (e.g., updating tests, benchmarks, or docs)?
+      options:
+        - 'yes'
+        - 'no'
+        - unsure
+    validations:
+      required: true

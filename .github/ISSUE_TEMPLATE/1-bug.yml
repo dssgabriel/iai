@@ -1,23 +1,25 @@
 name: Bug report
 description: File a new bug report.
 title: 'bug: '
-labels: ["bug"]
+labels: ["C-bug"]
 assignees:
   - dssgabriel
 body:
   - type: dropdown
-    id: scope
+    id: area
     attributes:
-      label: Scope
+      label: Area
       description: Which part of the project is affected?
       multiple: true
       options:
-        - layout_tiled
-        - iai
-        - tests
+        - layouts
+        - submdspan
+        - execution
         - benchmarks
+        - tests
+        - build
+        - ci
         - docs
-        - build / ci
         - other
     validations:
       required: true
@@ -50,7 +52,8 @@ body:
         - OS:
         - Compiler & version (GCC / Clang):
         - C++ standard library (libstdc++ / libc++):
-        - mdspan provider (std / Kokkos):
+        - mdspan provider (Kokkos / stdlib):
+        - Device offload (CUDA / HIP / none):
         - CMake / Ninja version:
   - type: textarea
     id: mre

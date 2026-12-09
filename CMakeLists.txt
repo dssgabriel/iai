@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.30)
 
-project(layout-tiled VERSION 0.4.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for `std::mdspan`")
+project(layout-tiled VERSION 0.1.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for `std::mdspan`")
 
 # --- PROJECT OPTIONS --- #
 option(IAI_BUILD_TESTS "Enable building tests. Default: OFF. Values: { ON, OFF }." OFF)

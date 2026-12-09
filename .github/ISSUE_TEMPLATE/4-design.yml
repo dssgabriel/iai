@@ -1,0 +1,39 @@
+name: Design exploration
+description: Discuss architectural trade-offs, API design, or research explorations before implementation.
+title: 'design: '
+labels: ["C-design"]
+assignees:
+  - dssgabriel
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part(s) of the project does this exploration cover?
+      multiple: true
+      options:
+        - layouts
+        - submdspan
+        - execution
+        - benchmarks
+        - tests
+        - build
+        - ci
+        - docs
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Motivation & Context
+      description: What problem, trade-off, or open question are we exploring?
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Proposed directions / trade-offs
+      description: Outline candidate designs, constraints, and open questions.
+    validations:
+      required: true
