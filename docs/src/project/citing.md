@@ -14,3 +14,5 @@ If you use Iai or its tiled `std::mdspan` layouts in academic work, please cite 
   hal_id      = {hal-05477545}
 }
 ```
+
+To reference the Iai software archive directly, use the Zenodo concept DOI [`10.5281/zenodo.24990047`](https://doi.org/10.5281/zenodo.24990047) (which resolves to the latest release; `v0.1.0` is archived at [`10.5281/zenodo.24990048`](https://doi.org/10.5281/zenodo.24990048)).
