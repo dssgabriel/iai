@@ -27,8 +27,9 @@ The native point-displacement recipe also supplies the microtile source/lane
 recipe, avoiding a second implementation of signed tile-boundary arithmetic.
 Static recipes remain visible inside outlined computational functions.
 
-`stencil_apply` centralizes output-role initialization, callback invocation and
-the final store across affine, packet, reference and microtile computation.
+`stencil_apply` centralizes value-returning callback invocation (`out` and
+`inout`) and the final store across affine, packet, reference and microtile
+computation.
 The reference walker preserves its original neighbor-access sequencing. Source
 restriction and the unrestricted destination remain at the existing raw-pointer
 ABI boundaries, so captured previous-output reads remain supported.

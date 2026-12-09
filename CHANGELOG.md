@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (`iai::stencil`):** Aligned `iai::stencil` with `iai::md_map`'s non-mutating, binding-only interface:
+  - Output and input operands must be passed as bindings (`iai::out<Axes...>(dst)` or `iai::inout<Axes...>(dst)` with `iai::in<Axes...>(src)`), with strictly disjoint storage.
+  - Callables must be pure and value-returning (`fn(neighbors) -> value` for `iai::out`, `fn(current_out, neighbors) -> value` for `iai::inout`); `void`-returning mutating callables and 2-argument `iai::out(view, identity)` are statically rejected, and `iai::out` no longer requires a default-constructible output value type.
+
+### Removed
+
+- **Breaking (`iai::stencil`):** Removed the `iai::md_stencil` alias overloads and the raw `std::mdspan` overloads of `iai::stencil`.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

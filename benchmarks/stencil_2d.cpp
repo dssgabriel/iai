@@ -308,19 +308,19 @@ auto iai_stencil(MdSpanIn in, MdSpanOut out, size_t D) -> void {
     I,
     J
   };
-  const auto update = [](auto& result, auto points) -> void {
+  const auto update = [](auto points) -> Type {
     auto [north, west, center, east, south] = points;
-    result                                  = north + west + center + east + south;
+    return north + west + center + east + south;
   };
   if (D == 1) {
     constexpr auto cross = iai::neighborhood<I, J>(
       iai::offsets<iai::offset<-1, 0>, iai::offset<0, -1>, iai::offset<0, 0>, iai::offset<0, 1>, iai::offset<1, 0>>
     );
-    iai::stencil(iai::out<I, J>(out, Type{}), iai::in<I, J>(in), cross, update);
+    iai::stencil(iai::out<I, J>(out), iai::in<I, J>(in), cross, update);
   } else {
     const auto delta = static_cast<std::ptrdiff_t>(D);
     const auto cross = iai::neighborhood<I, J>({-delta, 0}, {0, -delta}, {0, 0}, {0, delta}, {delta, 0});
-    iai::stencil(iai::out<I, J>(out, Type{}), iai::in<I, J>(in), cross, update);
+    iai::stencil(iai::out<I, J>(out), iai::in<I, J>(in), cross, update);
   }
 }
 

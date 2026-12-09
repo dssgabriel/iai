@@ -5,7 +5,7 @@ This tutorial applies a 2D five-point stencil over tiled storage, shows how `iai
 ## 1. Five-point stencil over tiled storage
 
 Include `<iai/stencil.hpp>`.
-Pass disjoint output and input views, a neighborhood descriptor (`iai::cross<2, 1>`), and an updater callable that writes through its reference parameter `auto& value`:
+Pass disjoint output and input bindings (`iai::out` / `iai::in`), a neighborhood descriptor (`iai::cross<2, 1>`), and a pure value-returning callable:
 
 ```cpp
 --8<-- "doc_examples.test.cpp:axes"

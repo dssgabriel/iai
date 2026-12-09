@@ -79,8 +79,8 @@ void check_block_execution() {
   };
   // Explicitly assert the backend accepts a clipped first/last physical tile.
   const iai::detail::stencil_box<3> box{{1, 1, 0}, {11, 14, 11}};
-  auto raw = [&](T& value, auto values) -> auto {
-    value += nonlinear(values);
+  auto raw = [&](auto values) -> T {
+    return nonlinear(values);
   };
   ASSERT_TRUE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(taps)>(input)));
   const auto prepared = iai::detail::inspect_stencil_microtile_work_plan(output, input, taps, box, 1);
@@ -116,13 +116,15 @@ void check_block_execution() {
     }
   };
   check(0);
-  iai::stencil<taps>(iai::out<0, 1, 2>(output, T{7}), iai::in<0, 1, 2>(input), raw);
+  iai::stencil<taps>(iai::out<0, 1, 2>(output), iai::in<0, 1, 2>(input), [&](auto values) -> T {
+    return T{7} + nonlinear(values);
+  });
   check(1);
-  // Each callback reads its previous same-coordinate destination via a capture.
-  iai::stencil<taps>(iai::inout<0, 1, 2>(output), iai::in<0, 1, 2>(input), [output](T& value, auto values) -> auto {
+  // Each callback reads its previous same-coordinate destination via inout and a capture.
+  iai::stencil<taps>(iai::inout<0, 1, 2>(output), iai::in<0, 1, 2>(input), [output](T current, auto values) -> T {
     auto encoded = static_cast<std::size_t>(values[0]);
     auto i = encoded / 10000, j = (encoded % 10000) / 100, k = encoded % 100;
-    value += output[i, j, k] + values[0];
+    return current + output[i, j, k] + values[0];
   });
   check(2);
 }
@@ -425,8 +427,8 @@ void check_rank_two_rolling() {
     }
   }
   const iai::detail::stencil_box<2> box{{5, 5}, {27, 29}};
-  auto update = [](U& value, auto values) -> auto {
-    value += values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4];
+  auto update = [](auto values) -> U {
+    return static_cast<U>(values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4]);
   };
   const auto work = iai::detail::inspect_stencil_microtile_work_plan(output, input, p, box, 1);
   iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, p, update}, work);
@@ -440,10 +442,12 @@ void check_rank_two_rolling() {
       EXPECT_EQ((output[i, j]), expected);
     }
   }
-  auto captured_update = [output](U& value, auto values) -> auto {
+  auto captured_update = [output](auto values) -> U {
     auto encoded = static_cast<std::size_t>(values[0]);
-    value += output[encoded / 100, encoded % 100]
-             + (values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4]);
+    return static_cast<U>(
+      output[encoded / 100, encoded % 100]
+      + (values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4])
+    );
   };
   iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, p, captured_update}, work);
   for (std::size_t i = 0; i < 30; ++i) {
@@ -493,8 +497,8 @@ TEST(StencilMicrotile, ShortSourceChunksAndMixedOutputWidths) {
   // Execute a zero-reuse span at allocation origin, including its short phase.
   static_assert(recipe.reused == 0);
   std::array<double, 9> destination{};
-  auto copy = [](double& value, auto values) -> auto {
-    value = values[0];
+  auto copy = [](auto values) -> double {
+    return values[0];
   };
   iai::detail::stencil_microtile_full_span_impl<short_view, short_view, decltype(zero)>(
     destination.data(),
@@ -526,8 +530,8 @@ void check_rank_one_execution() {
   static_assert(iai::detail::stencil_microtile_eligible<view, view, decltype(p)>());
   constexpr auto& recipe = iai::detail::static_stencil_fragment_plan<view, decltype(p), 0>;
   static_assert(recipe.valid && recipe.reused > 0);
-  auto update = [](double& value, auto values) -> auto {
-    value += values[0] + 2 * values[1] - values[2];
+  auto update = [](auto values) -> double {
+    return values[0] + 2 * values[1] - values[2];
   };
   for (auto box :
        {iai::detail::stencil_box<1>{{1}, {22}},
@@ -541,10 +545,12 @@ void check_rank_one_execution() {
       EXPECT_EQ(b[i], i >= box.begin[0] && i < box.end[0] ? a[i - 1] + 2 * a[i] - a[i + 2] : -77);
     }
   }
-  iai::stencil<p>(iai::out<0>(output, 7.0), iai::in<0>(input), update);
-  iai::stencil<p>(iai::inout<0>(output), iai::in<0>(input), [output](double& value, auto values) -> auto {
+  iai::stencil<p>(iai::out<0>(output), iai::in<0>(input), [](auto values) -> double {
+    return 7.0 + values[0] + 2 * values[1] - values[2];
+  });
+  iai::stencil<p>(iai::inout<0>(output), iai::in<0>(input), [output](double current, auto values) -> double {
     auto i = static_cast<std::size_t>(values[1]);
-    value += output[i] + values[0];
+    return current + output[i] + values[0];
   });
   for (std::size_t i = 1; i < 22; ++i) {
     EXPECT_EQ(b[i], 2 * (7 + a[i - 1] + 2 * a[i] - a[i + 2]) + a[i - 1]);

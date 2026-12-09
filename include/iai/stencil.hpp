@@ -4,7 +4,7 @@
 #ifndef INCLUDED_IAI_STENCIL
 #define INCLUDED_IAI_STENCIL
 
-#include <cstddef>
+#include <concepts>
 #include <type_traits>
 #include <utility>
 
@@ -14,72 +14,15 @@
 
 namespace iai {
 
-/// Eager Jacobi stencil over the exact interior admitted by the neighborhood.
-/// Input and output have equal logical extents and must not overlap. Other
-/// output elements remain untouched. Axes identify dimensions in mdspan order.
-/// The callback receives (output_value&, array<input_value, point_count>); the
-/// output value starts value-initialized and is stored once after the callback.
-/// Use `[](auto& update, auto points) { ... }`, retaining the reference on update.
-/// Callbacks may only modify update and must support concurrent invocation.
-template <std::size_t... Axes, class Output, class Input, class Points, class Updater>
-  requires (detail::valid_stencil_call<
-            detail::axis_list<Axes...>,
-            Output,
-            Input,
-            std::remove_cvref_t<Points>,
-            std::remove_reference_t<Updater>>())
-// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
-void stencil(Output output, Input input, const Points& points, Updater&& updater) {
-  detail::dispatch_stencil(output, input, points, updater);
-}
-
-/// Preserve a constant custom footprint for compile-time execution planning.
-/// Axes are inferred from the neighborhood: stencil<points>(out, in, update).
-template <auto Points, class Output, class Input, class Updater>
-  requires (
-    detail::is_neighborhood<std::remove_cvref_t<decltype(Points)>>
-    && detail::valid_stencil_call<
-      typename decltype(Points)::axes_type,
-      Output,
-      Input,
-      detail::constant_neighborhood<Points>,
-      std::remove_reference_t<Updater>>()
-  )
-// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
-void stencil(Output output, Input input, Updater&& updater) {
-  detail::dispatch_stencil(output, input, detail::constant_neighborhood<Points>{}, updater);
-}
-
 namespace detail {
-template <class Binding, class Updater>
-struct projected_stencil_updater {
-  const Binding& binding; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-  Updater& updater;       // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
-  template <class Read>
-  [[nodiscard]] auto initialize(Read read) const -> typename Binding::value_type {
-    if constexpr (Binding::is_inout) {
-      return read();
-    } else if constexpr (Binding::has_identity) {
-      return typename Binding::value_type(binding.identity());
-    } else {
-      return typename Binding::value_type{};
-    }
-  }
-  template <class Value, class Neighbors>
-  void operator()(Value& value, Neighbors neighbors) const {
-    std::invoke(updater, value, std::move(neighbors));
-  }
-};
+
 template <class Output, class Input, class Points, class Updater>
-consteval auto valid_projected_stencil_call() -> bool {
-  if constexpr (!is_binding_v<Output> || !is_binding_v<Input>) {
-    return false;
-  } else {
-    if constexpr (!Output::is_output || !Input::is_input) {
-      return false;
-    } else {
+consteval auto valid_stencil_binding_call() -> bool {
+  if constexpr (is_binding_v<Output> && is_binding_v<Input>) {
+    if constexpr (Output::is_output && !Output::has_identity && Input::is_input) {
       return std::same_as<typename Output::axes_type, typename Input::axes_type>
              && valid_stencil_call<
+               Output::is_inout,
                typename Output::axes_type,
                typename Output::view_type,
                typename Input::view_type,
@@ -87,48 +30,49 @@ consteval auto valid_projected_stencil_call() -> bool {
                Updater>();
     }
   }
+  return false;
 }
+
 } // namespace detail
 
-/// Matching named axes preserve tap declaration order. Identity or the previous
-/// destination initializes each admitted output; excluded boundaries are untouched.
-template <std::size_t... Axes, class Output, class Input, class Points, class Updater>
+/// Eager Jacobi stencil over the exact interior admitted by the neighborhood.
+/// Output must be a 1-argument `iai::out<Axes...>(view)` or `iai::inout<Axes...>(view)`
+/// binding; input must be an `iai::in<Axes...>(view)` binding over the same axes and
+/// equal logical extents, with strictly disjoint storage. Other output elements remain
+/// untouched.
+///
+/// The callable must be pure and value-returning:
+/// - With `iai::out`: invoked as `fn(neighbors) -> out_value`.
+/// - With `iai::inout`: invoked as `fn(current_out, neighbors) -> out_value`.
+/// `void`-returning callables and 2-argument `iai::out(view, identity)` are statically
+/// rejected. Callbacks must support concurrent invocation under OpenMP.
+template <class Output, class Input, class Points, class Updater>
   requires (
-    (sizeof...(Axes) == 0 || std::same_as<detail::axis_list<Axes...>, typename Output::axes_type>)
-    && detail::
-      valid_projected_stencil_call<Output, Input, std::remove_cvref_t<Points>, std::remove_reference_t<Updater>>()
+    detail::valid_stencil_binding_call<Output, Input, std::remove_cvref_t<Points>, std::remove_reference_t<Updater>>()
   )
 // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
 void stencil(Output output, Input input, const Points& points, Updater&& updater) {
-  detail::projected_stencil_updater<Output, std::remove_reference_t<Updater>> wrapped{output, updater};
-  detail::dispatch_stencil(output.view(), input.view(), points, wrapped);
+  if constexpr (Output::is_inout) {
+    detail::stencil_inout_updater<typename Output::value_type, std::remove_reference_t<Updater>> wrapped{updater};
+    detail::dispatch_stencil(output.view(), input.view(), points, wrapped);
+  } else {
+    detail::dispatch_stencil(output.view(), input.view(), points, updater);
+  }
 }
 
+/// Preserve a constant custom footprint for compile-time execution planning:
+/// `iai::stencil<points>(iai::out<Axes...>(dst), iai::in<Axes...>(src), fn)`.
 template <auto Points, class Output, class Input, class Updater>
-  requires (detail::valid_projected_stencil_call<
-            Output,
-            Input,
-            detail::constant_neighborhood<Points>,
-            std::remove_reference_t<Updater>>())
+  requires (
+    detail::is_neighborhood<std::remove_cvref_t<decltype(Points)>>
+    && detail::valid_stencil_binding_call<
+      Output,
+      Input,
+      detail::constant_neighborhood<Points>,
+      std::remove_reference_t<Updater>>()
+  )
 void stencil(Output output, Input input, Updater&& updater) {
   stencil(output, input, detail::constant_neighborhood<Points>{}, std::forward<Updater>(updater));
-}
-
-/// RFC spelling, sharing the same eager implementation and contracts.
-template <std::size_t... Axes, class Output, class Input, class Points, class Updater>
-  requires requires(Output output, Input input, const Points& points, Updater&& updater) {
-    stencil<Axes...>(output, input, points, std::forward<Updater>(updater));
-  }
-void md_stencil(Output output, Input input, const Points& points, Updater&& updater) {
-  stencil<Axes...>(output, input, points, std::forward<Updater>(updater));
-}
-
-template <auto Points, class Output, class Input, class Updater>
-  requires requires(Output output, Input input, Updater&& updater) {
-    stencil<Points>(output, input, std::forward<Updater>(updater));
-  }
-void md_stencil(Output output, Input input, Updater&& updater) {
-  stencil<Points>(output, input, std::forward<Updater>(updater));
 }
 
 } // namespace iai
