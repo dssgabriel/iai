@@ -30,15 +30,15 @@ Each algorithm defines a **multidimensional index space** parameterized by named
 | [`iai::md_map`](../api/md-map.md#iaimd_map) | Independent pure, value-returning evaluation at every output coordinate; inputs may omit output axes (broadcasting). | Flat streaming, affine vectorization, aligned tile iteration, L1-blocked `std::lcm` layout conversions, and in-register micro-transposes. |
 | [`iai::md_copy`](../api/md-map.md#iaimd_copy) | Bijective element copy (allowing axis permutations, retiling, standard $\leftrightarrow$ tiled packing, and type conversions). | Bulk `std::memcpy` (parallel chunked under OpenMP) on identical dense mappings; `md_map` blocked conversion otherwise. |
 | [`iai::md_reduce`](../api/md-reduce.md) | Accumulates contributions along explicit `ReductionAxes...` into each coordinate of the remaining free axes. | Multi-level output cache blocking, reduction ($K$-) staging, tile-local view binding, register output fragments, and disjoint parallel ownership. |
-| [`iai::stencil`](../api/stencil.md) | Jacobi update over the interior admitted by a compile-time or runtime neighborhood of signed coordinate shifts. | Admitted interior bounds, storage-aware output blocks, tile-local / microtile (vector-folded) access recipes, and boundary preservation. |
+| [`iai::stencil`](../api/stencil.md) | Pure, value-returning Jacobi update over the interior admitted by a compile-time or runtime neighborhood of signed coordinate shifts. | Admitted interior bounds, storage-aware output blocks, tile-local / microtile (vector-folded) access recipes, and boundary preservation. |
 
 ### 2. Lazy operand bindings and axis projections
 
 Operand bindings associate each `std::mdspan` dimension with an operation axis and declare its dataflow role:
 
 - `iai::in<Axes...>(view)` — read-only input.
-- `iai::out<Axes...>(view)` — write-only output without initialization (for `md_map`, `md_copy`, and value-initialized `stencil`).
-- `iai::out<Axes...>(view, identity)` — output initialized from `identity` before accumulation (for `md_reduce` and `stencil`).
+- `iai::out<Axes...>(view)` — write-only output without initialization (for value-producing primitives: `md_map`, `md_copy`, and `stencil`).
+- `iai::out<Axes...>(view, identity)` — output initialized from `identity` before accumulation (for `md_reduce`).
 - `iai::inout<Axes...>(view)` — read-modify-write output initialized from its existing values.
 
 Bindings are purely declarative and **lazy**: constructing a binding allocates no memory, moves no data, and performs zero element accesses.

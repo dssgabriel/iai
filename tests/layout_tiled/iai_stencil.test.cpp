@@ -180,17 +180,30 @@ TEST(iai_stencil, pattern_shortcuts_match_independent_coordinate_sets) {
   check(iai::box<8, 0>, 0, all);
 }
 
-constexpr auto directional = [](auto& update, auto values) -> auto {
+constexpr auto directional = [](auto values) -> double {
+  double acc = 0.0;
   for (std::size_t p = 0; p < values.size(); ++p) {
-    update += static_cast<double>(2 * p + 1) * values[p];
+    acc += static_cast<double>(2 * p + 1) * values[p];
   }
+  return acc;
+};
+
+constexpr auto directional_inout = [](double current, auto values) -> double {
+  return current + directional(values);
+};
+
+constexpr auto void_updater = [](double& dst, auto values) -> void {
+  dst = directional(values);
 };
 
 template <class... Arguments>
-concept can_stencil = requires(Arguments... arguments) { iai::stencil<I, J>(arguments...); };
+concept can_stencil = requires(Arguments... arguments) { iai::stencil(arguments...); };
 
 template <auto Points, class... Arguments>
 concept can_stencil_constant = requires(Arguments... arguments) { iai::stencil<Points>(arguments...); };
+
+template <class... Arguments>
+concept can_stencil_with_axes = requires(Arguments... arguments) { iai::stencil<I, J>(arguments...); };
 
 template <class Offset>
 concept can_make_2d = requires { iai::neighborhood<I, J>(iai::offsets<Offset>); };
@@ -206,32 +219,81 @@ using extents2 = std::dextents<std::size_t, 2>;
 template <class Layout, class Element = double>
 using view2 = std::mdspan<Element, extents2, Layout>;
 
-static_assert(can_stencil<view2<std::layout_right>, view2<std::layout_left>, decltype(cross), decltype(directional)>);
+template <class View>
+using out2 = decltype(iai::out<I, J>(std::declval<View>()));
+template <class View>
+using out2_id = decltype(iai::out<I, J>(std::declval<View>(), 0.0));
+template <class View>
+using inout2 = decltype(iai::inout<I, J>(std::declval<View>()));
+template <class View>
+using in2 = decltype(iai::in<I, J>(std::declval<View>()));
+
 static_assert(
-  !can_stencil<view2<std::layout_right, const double>, view2<std::layout_left>, decltype(cross), decltype(directional)>
+  can_stencil<out2<view2<std::layout_right>>, in2<view2<std::layout_left>>, decltype(cross), decltype(directional)>
+);
+static_assert(can_stencil<
+              inout2<view2<std::layout_right>>,
+              in2<view2<std::layout_left>>,
+              decltype(cross),
+              decltype(directional_inout)>);
+// Reject raw mdspan views, explicit axis packs, 2-arg out(view, identity), and void/mismatched callables.
+static_assert(!can_stencil<view2<std::layout_right>, view2<std::layout_left>, decltype(cross), decltype(directional)>);
+static_assert(
+  !can_stencil_with_axes<view2<std::layout_right>, view2<std::layout_left>, decltype(cross), decltype(directional)>
+);
+static_assert(!can_stencil_with_axes<
+              out2<view2<std::layout_right>>,
+              in2<view2<std::layout_left>>,
+              decltype(cross),
+              decltype(directional)>);
+static_assert(
+  !can_stencil<out2_id<view2<std::layout_right>>, in2<view2<std::layout_left>>, decltype(cross), decltype(directional)>
+);
+static_assert(
+  !can_stencil<out2<view2<std::layout_right>>, in2<view2<std::layout_left>>, decltype(cross), decltype(void_updater)>
+);
+static_assert(
+  !can_stencil<inout2<view2<std::layout_right>>, in2<view2<std::layout_left>>, decltype(cross), decltype(void_updater)>
+);
+static_assert(!can_stencil<
+              out2<view2<std::layout_right>>,
+              in2<view2<std::layout_left>>,
+              decltype(cross),
+              decltype(directional_inout)>);
+static_assert(
+  !can_stencil<inout2<view2<std::layout_right>>, in2<view2<std::layout_left>>, decltype(cross), decltype(directional)>
 );
 static_assert(!can_make_2d<iai::offset<1>>);
 static_assert(!can_stencil<
-              view2<layout_tiled::layout_rtr<2, 3>>,
-              view2<layout_tiled::layout_rtr<2, 2>>,
+              out2<view2<layout_tiled::layout_rtr<2, 3>>>,
+              in2<view2<layout_tiled::layout_rtr<2, 2>>>,
               decltype(cross),
               decltype(directional)>);
 static_assert(!can_stencil<
-              std::mdspan<double, std::extents<std::size_t, 4, 4>>,
-              std::mdspan<double, std::extents<std::size_t, 4, 5>>,
+              out2<std::mdspan<double, std::extents<std::size_t, 4, 4>>>,
+              in2<std::mdspan<double, std::extents<std::size_t, 4, 5>>>,
               decltype(cross),
               decltype(directional)>);
-static_assert(!can_stencil<view2<std::layout_right>, view2<std::layout_right>, decltype(cross), int>);
-static_assert(
-  can_stencil_constant<compact_cross, view2<std::layout_right>, view2<std::layout_left>, decltype(directional)>
-);
-static_assert(!can_stencil_constant<
+static_assert(!can_stencil<out2<view2<std::layout_right>>, in2<view2<std::layout_right>>, decltype(cross), int>);
+static_assert(can_stencil_constant<
               compact_cross,
-              view2<std::layout_right, const double>,
-              view2<std::layout_right>,
+              out2<view2<std::layout_right>>,
+              in2<view2<std::layout_left>>,
               decltype(directional)>);
-static_assert(!can_stencil_constant<42, view2<std::layout_right>, view2<std::layout_right>, decltype(directional)>);
-static_assert(!can_stencil_constant<compact_cross, view2<std::layout_right>, view2<std::layout_right>, int>);
+static_assert(can_stencil_constant<
+              compact_cross,
+              inout2<view2<std::layout_right>>,
+              in2<view2<std::layout_left>>,
+              decltype(directional_inout)>);
+static_assert(
+  !can_stencil_constant<compact_cross, view2<std::layout_right>, view2<std::layout_left>, decltype(directional)>
+);
+static_assert(
+  !can_stencil_constant<42, out2<view2<std::layout_right>>, in2<view2<std::layout_right>>, decltype(directional)>
+);
+static_assert(
+  !can_stencil_constant<compact_cross, out2<view2<std::layout_right>>, in2<view2<std::layout_right>>, int>
+);
 
 struct custom_layout {
   template <class Extents>
@@ -240,7 +302,9 @@ struct custom_layout {
     using std::layout_right::mapping<Extents>::mapping;
   };
 };
-static_assert(!can_stencil<view2<custom_layout>, view2<std::layout_right>, decltype(cross), decltype(directional)>);
+static_assert(
+  !can_stencil<out2<view2<custom_layout>>, in2<view2<std::layout_right>>, decltype(cross), decltype(directional)>
+);
 
 template <class Layout>
 auto make_mapping(std::size_t m, std::size_t n) {
@@ -267,10 +331,12 @@ void check_2d(const Points& points, std::size_t m = 12, std::size_t n = 15) {
       input[i, j] = static_cast<double>(static_cast<int>((17 * i + 11 * j) % 37) - 18) / 8.0;
     }
   }
+  constexpr auto A0 = Points::axes_type::values[0];
+  constexpr auto A1 = Points::axes_type::values[1];
   if constexpr (std::is_same_v<decltype(ConstantPoints), std::nullptr_t>) {
-    iai::stencil<I, J>(output, input, points, directional);
+    iai::stencil(iai::out<A0, A1>(output), iai::in<A0, A1>(input), points, directional);
   } else {
-    iai::stencil<ConstantPoints>(output, input, directional);
+    iai::stencil<ConstantPoints>(iai::out<A0, A1>(output), iai::in<A0, A1>(input), directional);
   }
   auto updater = directional;
   iai::detail::dispatch_stencil<true>(reference, input, points, updater);
@@ -324,17 +390,19 @@ TEST(iai_stencil, compact_descriptors_preserve_values_and_static_execution) {
 TEST(iai_stencil, constant_entry_points_infer_rank_and_keep_boundaries) {
   constexpr auto line = iai::neighborhood<I>({-1}, {0}, {1});
   std::array<int, 5> input{1, 2, 3, 4, 5}, output{-9, -9, -9, -9, -9};
-  iai::md_stencil<line>(
-    std::mdspan(output.data(), 5),
-    std::mdspan(input.data(), 5),
-    [](int& result, auto values) -> auto { result = values[0] * values[0] + values[1] - values[2]; }
+  iai::stencil<line>(
+    iai::out<I>(std::mdspan(output.data(), 5)),
+    iai::in<I>(std::mdspan(input.data(), 5)),
+    [](auto values) -> int { return values[0] * values[0] + values[1] - values[2]; }
   );
   EXPECT_EQ(output, (std::array<int, 5>{-9, 0, 3, 8, -9}));
   constexpr auto center = iai::neighborhood<I, J, K>({0, 0, 0});
   using volume          = std::mdspan<int, std::extents<std::size_t, 1, 1, 5>>;
-  iai::stencil<center>(volume(output.data()), volume(input.data()), [](int& result, auto values) -> auto {
-    result = 2 * values[0];
-  });
+  iai::stencil<center>(
+    iai::out<I, J, K>(volume(output.data())),
+    iai::in<I, J, K>(volume(input.data())),
+    [](auto values) -> int { return 2 * values[0]; }
+  );
   EXPECT_EQ(output, (std::array<int, 5>{2, 4, 6, 8, 10}));
 }
 
@@ -411,9 +479,9 @@ TEST(iai_stencil, rank_one_and_static_extents) {
   auto input            = std::mdspan<const double, std::extents<std::size_t, 24>, layout>(in.data());
   auto output           = std::mdspan<double, std::extents<std::size_t, 24>, layout>(out.data());
   constexpr auto points = iai::neighborhood<I>(iai::offsets<iai::offset<-6>, iai::offset<0>, iai::offset<5>>);
-  iai::md_stencil<I>(output, input, points, [](auto& update, auto values) -> auto {
+  iai::stencil(iai::out<I>(output), iai::in<I>(input), points, [](auto values) -> double {
     auto [west, center, east] = values;
-    update                    = west + 2 * center + 3 * east;
+    return west + 2 * center + 3 * east;
   });
   for (std::size_t i = 0; i < in.size(); ++i) {
     EXPECT_DOUBLE_EQ(out[i], i >= 6 && i < 19 ? in[i - 6] + 2 * in[i] + 3 * in[i + 5] : -999);
@@ -440,7 +508,7 @@ TEST(iai_stencil, rank_three_seven_points_and_residual_partition) {
                                                     iai::offset<0, 0, 1>,
                                                     iai::offset<0, 1, 0>,
                                                     iai::offset<1, 0, 0>>);
-  iai::stencil<I, J, K>(output, input, seven, directional);
+  iai::stencil(iai::out<I, J, K>(output), iai::in<I, J, K>(input), seven, directional);
   auto updater = directional;
   iai::detail::dispatch_stencil<true>(reference, input, seven, updater);
   EXPECT_EQ(out, ref);
@@ -461,7 +529,7 @@ TEST(iai_stencil, rank_three_seven_points_and_residual_partition) {
       .second
     == 6
   );
-  iai::stencil<I, J, K>(b, a, many, directional);
+  iai::stencil(iai::out<I, J, K>(b), iai::in<I, J, K>(a), many, directional);
   iai::detail::dispatch_stencil<true>(c, a, many, updater);
   EXPECT_EQ(out2, ref2);
 }
@@ -475,7 +543,9 @@ TEST(iai_stencil, heterogeneous_input_and_center_only) {
   auto input            = std::mdspan<const int, std::extents<std::size_t, 5, 6>>(in.data());
   auto output           = std::mdspan<double, std::extents<std::size_t, 5, 6>>(out.data());
   constexpr auto center = iai::neighborhood<I, J>(iai::offsets<iai::offset<0, 0>>);
-  iai::stencil<I, J>(output, input, center, [](auto& update, auto points) -> auto { update = points[0] / 2.0; });
+  iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), center, [](auto points) -> double {
+    return points[0] / 2.0;
+  });
   for (std::size_t p = 0; p < in.size(); ++p) {
     EXPECT_DOUBLE_EQ(out[p], in[p] / 2.0);
   }
@@ -484,12 +554,12 @@ TEST(iai_stencil, heterogeneous_input_and_center_only) {
 TEST(iai_stencil, empty_and_unrepresentable_halos_do_not_access_storage) {
   double sentinel = 123;
   auto empty      = view2<std::layout_right>(&sentinel, 0, 4);
-  iai::stencil<I, J>(empty, empty, cross, directional);
+  iai::stencil(iai::out<I, J>(empty), iai::in<I, J>(empty), cross, directional);
   auto small      = view2<std::layout_right>(&sentinel, 1, 1);
   const auto huge = iai::neighborhood<I, J>(
     {{std::numeric_limits<std::ptrdiff_t>::min(), 0}, {0, std::numeric_limits<std::ptrdiff_t>::max()}}
   );
-  iai::stencil<I, J>(small, small, huge, directional);
+  iai::stencil(iai::out<I, J>(small), iai::in<I, J>(small), huge, directional);
   EXPECT_DOUBLE_EQ(sentinel, 123);
   check_2d<std::layout_right, std::layout_right>(cross, 1, 1);
 }
@@ -566,7 +636,7 @@ TEST(iai_stencil, custom_pointer_handles_do_not_imply_storage_overlap) {
   // Identical pointer handles, disjoint actual storage through accessor state.
   auto input  = span(&address_token, span::mapping_type{}, redirected_accessor{in.data()});
   auto output = span(&address_token, span::mapping_type{}, redirected_accessor{out.data()});
-  iai::stencil<I, J>(output, input, cross, directional);
+  iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), cross, directional);
   for (std::size_t i = 1; i < 3; ++i) {
     for (std::size_t j = 1; j < 4; ++j) {
       EXPECT_DOUBLE_EQ(
@@ -587,7 +657,7 @@ TEST(iai_stencil, custom_input_accessor_preserves_state_and_handle) {
   }
   auto input  = input_span(opaque_handle{in.data()}, typename input_span::mapping_type{}, scaled_input_accessor{2});
   auto output = std::mdspan<double, extents>(out.data());
-  iai::stencil<I, J>(output, input, cross, directional);
+  iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), cross, directional);
   for (std::size_t i = 1; i < 7; ++i) {
     for (std::size_t j = 1; j < 8; ++j) {
       EXPECT_DOUBLE_EQ(
@@ -613,7 +683,7 @@ TEST(iai_stencil, custom_opaque_handle_proxy_output_stores_once) {
       in[static_cast<std::size_t>(mapping(i, j))] = static_cast<double>(3 * i + j);
     }
   }
-  iai::stencil<compact_cross>(output, input, directional);
+  iai::stencil<compact_cross>(iai::out<I, J>(output), iai::in<I, J>(input), directional);
   for (std::size_t i = 0; i < 8; ++i) {
     for (std::size_t j = 0; j < 9; ++j) {
       const auto p = static_cast<std::size_t>(output.mapping()(i, j));
@@ -674,7 +744,7 @@ void check_3d(std::size_t n, std::size_t radius, const Points& points, double se
       }
     }
   }
-  iai::stencil<I, J, K>(output, input, points, directional);
+  iai::stencil(iai::out<I, J, K>(output), iai::in<I, J, K>(input), points, directional);
   for (std::size_t i = 0; i < n; ++i) {
     for (std::size_t j = 0; j < n; ++j) {
       for (std::size_t k = 0; k < n; ++k) {
@@ -756,9 +826,9 @@ TEST(iai_stencil, packet_updater_can_read_its_own_previous_output_through_a_capt
     input[i]  = static_cast<double>(i);
     output[i] = static_cast<double>(i) + 0.5;
   }
-  iai::stencil<points>(span(output.data()), span(input.data()), [&](double& result, auto values) -> auto {
+  iai::stencil<points>(iai::out<0>(span(output.data())), iai::in<0>(span(input.data())), [&](auto values) -> double {
     const auto own_index = static_cast<std::size_t>(values[0]);
-    result               = values[1] + output[own_index];
+    return values[1] + output[own_index];
   });
   for (std::size_t i = 0; i < output.size(); ++i) {
     EXPECT_EQ(output[i], i >= 3 && i < 29 ? 2 * static_cast<double>(i) - 2.5 : static_cast<double>(i) + 0.5);
@@ -842,7 +912,7 @@ TEST(iai_stencil, execution_partitions_split_group_and_follow_stride_orientation
       input[i, j] = static_cast<double>(2 * i + j);
     }
   }
-  iai::stencil<I, J>(output, input, cross, directional);
+  iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), cross, directional);
   for (std::size_t i = 0; i < 37; ++i) {
     for (std::size_t j = 0; j < 43; ++j) {
       const bool inside = i > 0 && i < 36 && j > 0 && j < 42;
@@ -874,8 +944,11 @@ TEST(iai_stencil, debug_contracts) {
   auto a        = view2<std::layout_right>(storage.data(), 5, 5);
   auto overlap  = view2<std::layout_right>(storage.data() + 1, 5, 5);
   auto mismatch = view2<std::layout_right>(storage.data() + 30, 4, 5);
-  EXPECT_DEATH((iai::stencil<I, J>(a, overlap, cross, directional)), "output overlaps input");
-  EXPECT_DEATH((iai::stencil<I, J>(a, mismatch, cross, directional)), "incompatible logical extents");
+  EXPECT_DEATH((iai::stencil(iai::out<I, J>(a), iai::in<I, J>(overlap), cross, directional)), "output overlaps input");
+  EXPECT_DEATH(
+    (iai::stencil(iai::out<I, J>(a), iai::in<I, J>(mismatch), cross, directional)),
+    "incompatible logical extents"
+  );
 }
 #endif
 
@@ -978,12 +1051,14 @@ TEST(iai_stencil, packet_integer_and_float_nonlinear_order) {
     for (std::size_t i = 0; i < 32; ++i) {
       input[i] = static_cast<Value>(static_cast<int>(i % 7) - 3);
     }
-    const auto nonlinear = [](Result& result, auto values) -> auto {
+    const auto nonlinear = [](auto values) -> Result {
+      Result result{};
       for (const auto value : values) {
         result = static_cast<Result>((result + value * value) / 2);
       }
+      return result;
     };
-    iai::stencil<0>(output, input, points, nonlinear);
+    iai::stencil(iai::out<0>(output), iai::in<0>(input), points, nonlinear);
     for (std::size_t i = 0; i < 32; ++i) {
       auto expected = Result{-99};
       if (i >= 9 && i < 30) {
@@ -1015,9 +1090,12 @@ TEST(iai_stencil, high_rank_source_fallback_restores_each_axis) {
   }
   auto input  = span(input_storage.data());
   auto output = span(output_storage.data());
-  iai::stencil<0, 1, 2, 3, 4, 5, 6, 7>(output, input, points, [](auto& result, auto values) -> auto {
-    result = values[0] + 5;
-  });
+  iai::stencil(
+    iai::out<0, 1, 2, 3, 4, 5, 6, 7>(output),
+    iai::in<0, 1, 2, 3, 4, 5, 6, 7>(input),
+    points,
+    [](auto values) -> int { return values[0] + 5; }
+  );
   for (std::size_t flat = 0; flat < 65536; ++flat) {
     auto residue = flat;
     std::array<std::size_t, 8> coordinate{}, shifted{};
@@ -1080,7 +1158,7 @@ TEST(iai_stencil, affine_work_grid_counts_admitted_spans_and_tails) {
       4
     );
     EXPECT_GE(iai::detail::stencil_work_count<false>(parallel_shape, interior), 4);
-    iai::stencil<I, J>(output, input, points, directional);
+    iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), points, directional);
     for (std::size_t i = 0; i < m; ++i) {
       for (std::size_t j = 0; j < n; ++j) {
         const bool inside = i >= 3 && i < m - 2 && j >= 5 && j < n - 1;
@@ -1116,22 +1194,23 @@ TEST(StencilProjected, IdentityInoutAndCapturedOutput) {
         input[i, j] = static_cast<double>(i * 100 + j);
       }
     }
-    iai::stencil<I, J>(
-      iai::out<I, J>(output, 7.0),
-      iai::in<I, J>(input),
-      cross,
-      [](auto& result, auto values) -> auto { result += values[2]; }
-    );
+    iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), cross, [](auto values) -> double {
+      return 7.0 + values[2];
+    });
     for (std::size_t i = 0; i < n; ++i) {
       for (std::size_t j = 0; j < n; ++j) {
         EXPECT_EQ((output[i, j]), (i && j && i + 1 < n && j + 1 < n ? 7 + input[i, j] : -33));
       }
     }
-    iai::stencil<cross>(iai::inout<I, J>(output), iai::in<I, J>(input), [output](auto& result, auto values) -> auto {
-      const auto i = static_cast<std::size_t>(values[2]) / 100;
-      const auto j = static_cast<std::size_t>(values[2]) % 100;
-      result += output[i, j] + values[0] - values[1];
-    });
+    iai::stencil<cross>(
+      iai::inout<I, J>(output),
+      iai::in<I, J>(input),
+      [output](double current, auto values) -> double {
+        const auto i = static_cast<std::size_t>(values[2]) / 100;
+        const auto j = static_cast<std::size_t>(values[2]) % 100;
+        return current + output[i, j] + values[0] - values[1];
+      }
+    );
     for (std::size_t i = 1; i + 1 < n; ++i) {
       for (std::size_t j = 1; j + 1 < n; ++j) {
         EXPECT_EQ((output[i, j]), (2 * (7 + input[i, j]) + input[i - 1, j] - input[i, j - 1]));
@@ -1155,8 +1234,8 @@ TEST(StencilProjected, FoldedAsymmetricDuplicatesNonlinear) {
       }
     }
   }
-  iai::stencil(iai::out<I, J, K>(output, 3.f), iai::in<I, J, K>(input), taps, [](auto& value, auto p) -> auto {
-    value += p[0] * p[1] - p[2] + p[3];
+  iai::stencil(iai::out<I, J, K>(output), iai::in<I, J, K>(input), taps, [](auto p) -> float {
+    return 3.f + p[0] * p[1] - p[2] + p[3];
   });
   for (std::size_t i = 0; i < 8; ++i) {
     for (std::size_t j = 0; j < 12; ++j) {
@@ -1167,6 +1246,37 @@ TEST(StencilProjected, FoldedAsymmetricDuplicatesNonlinear) {
         }
         EXPECT_EQ((output[i, j, k]), expected);
       }
+    }
+  }
+}
+
+namespace {
+struct non_default_output {
+  double value;
+  non_default_output() = delete;
+  explicit non_default_output(double v) : value(v) {}
+};
+} // namespace
+
+TEST(StencilProjected, NonDefaultConstructibleOutputWithOut) {
+  using layout = layout_tiled::layout_rtr<2, 2>;
+  using ext2   = std::extents<std::size_t, 4, 4>;
+  std::array<double, 16> in_storage{};
+  for (std::size_t i = 0; i < 16; ++i) {
+    in_storage[i] = static_cast<double>(i + 1);
+  }
+  std::vector<non_default_output> out_storage(16, non_default_output{-5.0});
+  std::mdspan<const double, ext2, layout> input(in_storage.data());
+  std::mdspan<non_default_output, ext2, layout> output(out_storage.data());
+  iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), cross, [](auto pts) -> non_default_output {
+    return non_default_output{pts[0] + pts[1] + pts[2] + pts[3] + pts[4]};
+  });
+  for (std::size_t i = 0; i < 4; ++i) {
+    for (std::size_t j = 0; j < 4; ++j) {
+      const bool inside = i > 0 && i < 3 && j > 0 && j < 3;
+      const double expected
+        = inside ? input[i - 1, j] + input[i, j - 1] + input[i, j] + input[i, j + 1] + input[i + 1, j] : -5.0;
+      EXPECT_DOUBLE_EQ((output[i, j].value), expected);
     }
   }
 }

@@ -265,8 +265,8 @@ TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
         out_view[i, j] = -7.0;
       }
     }
-    iai::stencil<0, 1>(out_view, in_view, nb, [](double& dst, auto v) -> void {
-      dst = v[0] + 2.0 * v[1] + 3.0 * v[2] + 4.0 * v[3] + 5.0 * v[4];
+    iai::stencil(iai::out<0, 1>(out_view), iai::in<0, 1>(in_view), nb, [](auto v) -> double {
+      return v[0] + 2.0 * v[1] + 3.0 * v[2] + 4.0 * v[3] + 5.0 * v[4];
     });
     for (std::size_t i = 0; i < rows; ++i) {
       for (std::size_t j = 0; j < cols; ++j) {
@@ -496,8 +496,8 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
 
     const auto run_and_verify = [&](const auto& nb) -> void {
       std::ranges::fill(out_buf, -11.0);
-      iai::stencil<0, 1>(out_sub, in_sub, nb, [](double& dst, auto v) -> void {
-        dst = v[0] + 2.0 * v[1] + 3.0 * v[2] + 4.0 * v[3] + 5.0 * v[4];
+      iai::stencil(iai::out<0, 1>(out_sub), iai::in<0, 1>(in_sub), nb, [](auto v) -> double {
+        return v[0] + 2.0 * v[1] + 3.0 * v[2] + 4.0 * v[3] + 5.0 * v[4];
       });
       const auto sub_r = out_sub.extent(0);
       const auto sub_c = out_sub.extent(1);
@@ -572,8 +572,8 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
       iai::detail::inspect_stencil_tiled_strided_path(out_sub, in_sub),
       iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
     );
-    iai::stencil<0, 1, 2>(out_sub, in_sub, star_3d, [](double& dst, auto v) -> void {
-      dst = v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6];
+    iai::stencil(iai::out<0, 1, 2>(out_sub), iai::in<0, 1, 2>(in_sub), star_3d, [](auto v) -> double {
+      return v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6];
     });
     const auto sub_n = n - 2;
     for (std::size_t i = 0; i < sub_n; ++i) {
@@ -612,8 +612,8 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
       iai::detail::inspect_stencil_tiled_strided_path(dense, in_sub),
       iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
     );
-    iai::stencil<0, 1>(dense, in_sub, star_2d, [](double& dst, auto v) -> void {
-      dst = v[0] + v[1] + v[2] + v[3] + v[4];
+    iai::stencil(iai::out<0, 1>(dense), iai::in<0, 1>(in_sub), star_2d, [](auto v) -> double {
+      return v[0] + v[1] + v[2] + v[3] + v[4];
     });
     for (std::size_t i = 1; i < 12; ++i) {
       for (std::size_t j = 1; j < 12; ++j) {
@@ -630,8 +630,8 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
       iai::detail::inspect_stencil_tiled_strided_path(out_shifted, in_sub),
       iai::detail::stencil_tiled_strided_path::reference_fallback
     );
-    iai::stencil<0, 1>(out_shifted, in_sub, star_2d, [](double& dst, auto v) -> void {
-      dst = v[0] + v[1] + v[2] + v[3] + v[4];
+    iai::stencil(iai::out<0, 1>(out_shifted), iai::in<0, 1>(in_sub), star_2d, [](auto v) -> double {
+      return v[0] + v[1] + v[2] + v[3] + v[4];
     });
     for (std::size_t i = 1; i < 12; ++i) {
       for (std::size_t j = 1; j < 12; ++j) {

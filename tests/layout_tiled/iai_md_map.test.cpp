@@ -190,8 +190,8 @@ TEST(iai_md_map, compile_time_contracts) {
   constexpr auto cross = iai::neighborhood<I, J>(
     iai::offsets<iai::offset<0, 0>, iai::offset<-1, 0>, iai::offset<1, 0>, iai::offset<0, -1>, iai::offset<0, 1>>
   );
-  iai::stencil(iai::out<I, J>(sout_v), iai::in<I, J>(sin_v), cross, [](double& dst, const auto& pts) -> void {
-    dst = pts[0] + pts[1] + pts[2] + pts[3] + pts[4];
+  iai::stencil(iai::out<I, J>(sout_v), iai::in<I, J>(sin_v), cross, [](const auto& pts) -> double {
+    return pts[0] + pts[1] + pts[2] + pts[3] + pts[4];
   });
   EXPECT_DOUBLE_EQ((sout_v[1, 1]), 5.0);
   EXPECT_DOUBLE_EQ((sout_v[0, 0]), -5.0);

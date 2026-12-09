@@ -38,9 +38,9 @@ void relax(Grid next, Grid curr) {
     iai::out<I, J>(next),
     iai::in<I, J>(curr),
     iai::cross<2, 1>,
-    [](double& out, auto neighbors) {
+    [](auto neighbors) {
       auto [north, west, center, east, south] = neighbors;
-      out = 0.5 * center + 0.125 * (north + west + east + south);
+      return 0.5 * center + 0.125 * (north + west + east + south);
     }
   );
 }

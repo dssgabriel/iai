@@ -66,7 +66,7 @@ consteval auto stencil_mapping_supported() -> bool {
   }
 }
 
-template <class Axes, class Output, class Input, class Points, class Updater>
+template <bool IsInOut, class Axes, class Output, class Input, class Points, class Updater>
 consteval auto valid_stencil_call() -> bool {
   if constexpr (!valid_stencil_axes<Axes>()
                 || !mdspan_view<Output> || !mdspan_view<Input> || !is_neighborhood<Points>) {
@@ -75,9 +75,8 @@ consteval auto valid_stencil_call() -> bool {
     if constexpr (Output::rank() != Axes::size || Input::rank() != Axes::size
                   || !std::same_as<Axes, typename Points::axes_type> || !stencil_mapping_supported<Output>()
                   || !stencil_mapping_supported<Input>() || std::is_const_v<typename Output::element_type>
-                  || !std::is_default_constructible_v<typename Output::value_type>
-                  || !std::is_assignable_v<typename Output::reference, typename Output::value_type>
-                  || !std::is_constructible_v<typename Input::value_type, typename Input::reference>) {
+                  || !std::is_constructible_v<typename Input::value_type, typename Input::reference>
+                  || (IsInOut && !std::is_constructible_v<typename Output::value_type, typename Output::reference>)) {
       return false;
     } else {
       for (std::size_t d = 0; d < Axes::size; ++d) {
@@ -93,10 +92,20 @@ consteval auto valid_stencil_call() -> bool {
         }
       }
       using neighbors = std::array<typename Input::value_type, Points::size>;
-      if constexpr (!std::is_invocable_v<Updater&, typename Output::value_type&, neighbors>) {
-        return false;
+      if constexpr (IsInOut) {
+        if constexpr (!std::is_invocable_v<Updater&, typename Output::value_type, neighbors>) {
+          return false;
+        } else {
+          using result_t = std::invoke_result_t<Updater&, typename Output::value_type, neighbors>;
+          return !std::is_void_v<result_t> && std::is_assignable_v<typename Output::reference, result_t>;
+        }
       } else {
-        return std::is_void_v<std::invoke_result_t<Updater&, typename Output::value_type&, neighbors>>;
+        if constexpr (!std::is_invocable_v<Updater&, neighbors>) {
+          return false;
+        } else {
+          using result_t = std::invoke_result_t<Updater&, neighbors>;
+          return !std::is_void_v<result_t> && std::is_assignable_v<typename Output::reference, result_t>;
+        }
       }
     }
   }
@@ -294,29 +303,27 @@ IAI_ALWAYS_INLINE auto bind_stencil_inputs(
   };
 }
 
-template <class Binding, class Updater>
-struct projected_stencil_updater;
+template <class Value, class Updater>
+struct stencil_inout_updater {
+  Updater& updater; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
+};
+
 template <class>
-inline constexpr bool is_projected_stencil_updater = false;
-template <class Binding, class Updater>
-inline constexpr bool is_projected_stencil_updater<projected_stencil_updater<Binding, Updater>> = true;
+inline constexpr bool is_stencil_inout_updater = false;
 
-template <class Value, class Updater, class Read>
-IAI_ALWAYS_INLINE auto stencil_initial(Updater& updater, Read read) -> Value {
-  if constexpr (is_projected_stencil_updater<std::remove_cvref_t<Updater>>) {
-    return updater.initialize(read);
-  } else {
-    return Value{};
-  }
-}
+template <class Value, class Updater>
+inline constexpr bool is_stencil_inout_updater<stencil_inout_updater<Value, Updater>> = true;
 
-// Shared initialization and commit for raw/projected output roles. The
-// destination stays unrestricted: callbacks may capture their own output.
+// Shared evaluation and commit for value-returning stencil callables. The
+// destination stays unrestricted: callbacks may read the current output via
+// iai::inout while input remains strictly disjoint.
 template <class Value, class Updater, class Destination, class Neighbors>
 IAI_ALWAYS_INLINE void stencil_apply(Updater& updater, Destination destination, Neighbors neighbors) {
-  auto result = stencil_initial<Value>(updater, destination);
-  std::invoke(updater, result, neighbors());
-  destination() = std::move(result);
+  if constexpr (is_stencil_inout_updater<std::remove_cvref_t<Updater>>) {
+    destination() = std::invoke(updater.updater, static_cast<Value>(destination()), neighbors());
+  } else {
+    destination() = std::invoke(updater, neighbors());
+  }
 }
 
 template <class Output, class Input, class Updater, std::size_t Count, std::size_t... P>
