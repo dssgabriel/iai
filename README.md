@@ -8,6 +8,12 @@
 
 <h1 align="center">Iai</h1>
 
+<p align="center">
+  <a href="https://dssgabriel.github.io/iai/"><img src="https://img.shields.io/badge/docs-online-ff4f00" alt="Documentation"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dssgabriel/iai" alt="License"></a>
+  <a href="https://doi.org/10.5281/zenodo.24990047"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24990047.svg" alt="DOI"></a>
+</p>
+
 Conventional multidimensional storage does not provide sufficient spatial locality, and optimization techniques such as loop blocking—which improve temporal locality and arithmetic intensity—offer only a partial answer to efficient data movement. Addressing data movement completely requires combining both under a single umbrella: physical tiled storage and a declarative, locality-aware computational model that derives how to best use it.
 
 **Iai** is a header-only C++26 library built on `std::mdspan` that unifies both halves into two composable components:

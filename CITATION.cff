@@ -19,6 +19,8 @@ repository-code: "https://github.com/dssgabriel/iai"
 url: "https://github.com/dssgabriel/iai"
 license: "Apache-2.0"
 version: "0.1.0"
+doi: "10.5281/zenodo.24990047"
+date-released: "2026-12-09"
 keywords:
   - "C++"
   - "C++26"
