@@ -14,6 +14,7 @@ Checks:
   google-*,
   -google-readability-avoid-underscore-in-googletest-name,
   hicpp-*,
+  -hicpp-uppercase-literal-suffix,
   -hicpp-named-parameter,
   llvm-*,
   -llvm-header-guard,

@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Included inside iai::detail, after the scalar reference executor.
+// This fragment needs the scalar reference executor and its enclosing
+// namespace. Route direct includes through the owning header.
+#ifndef INCLUDED_IAI_DETAIL_STENCIL
+#include "stencil.hpp"
+#elif !defined(INCLUDED_IAI_DETAIL_STENCIL_MICROTILE)
+#define INCLUDED_IAI_DETAIL_STENCIL_MICROTILE
+
 template <class Output, class Input, class Points>
 consteval auto stencil_microtile_eligible() -> bool {
   if constexpr (!Points::is_static
@@ -1314,3 +1320,5 @@ void execute_stencil_microtiles(
     );
   });
 }
+
+#endif // INCLUDED_IAI_DETAIL_STENCIL_MICROTILE

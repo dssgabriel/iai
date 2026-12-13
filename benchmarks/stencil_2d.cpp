@@ -8,9 +8,11 @@
 #include <cassert>
 #include <charconv>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <format>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
@@ -53,21 +55,21 @@ namespace {
 constexpr size_t TILE_L1 = 64;
 constexpr size_t TILE_L2 = 256;
 
-enum class StencilShape {
-  Cross,
-  Star,
-  Box
+struct Cross {
+  static constexpr size_t neighbors = 4;
+  static constexpr size_t halo      = 1;
+};
+struct Star {
+  static constexpr size_t neighbors = 16;
+  static constexpr size_t halo      = 2;
+};
+struct Box {
+  static constexpr size_t neighbors = 8;
+  static constexpr size_t halo      = 1;
 };
 
-template <StencilShape Shape>
-constexpr size_t NEIGHBORS = Shape == StencilShape::Cross  ? 4
-                             : Shape == StencilShape::Star ? 16
-                                                           : 8;
-
-template <StencilShape Shape>
-constexpr size_t HALO = Shape == StencilShape::Star ? 2 : 1;
-using FoldLayout      = decltype(benchmark_utils::stencil_microtile_layout<Type, 2>());
-using FoldSpan        = std::mdspan<Type, Exts, FoldLayout>;
+using FoldLayout = decltype(benchmark_utils::stencil_microtile_layout<Type, 2>());
+using FoldSpan   = std::mdspan<Type, Exts, FoldLayout>;
 
 struct Config {
   std::uint64_t n_ = 512;
@@ -76,7 +78,7 @@ struct Config {
   std::string implementation_ = "all";
 };
 
-template <StencilShape Shape, class MdSpanIn, class MdSpanOut>
+template <class Shape, class MdSpanIn, class MdSpanOut>
   requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
 auto naive(MdSpanIn in, MdSpanOut out) -> void {
   assert(in.extent(0) == out.extent(0));
@@ -88,22 +90,22 @@ auto naive(MdSpanIn in, MdSpanOut out) -> void {
 #if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
-  for (size_t i = HALO<Shape>; i < M - HALO<Shape>; ++i) {
-    for (size_t j = HALO<Shape>; j < N - HALO<Shape>; ++j) {
+  for (size_t i = Shape::halo; i < M - Shape::halo; ++i) {
+    for (size_t j = Shape::halo; j < N - Shape::halo; ++j) {
       Type sum = in[i - 1, j] + in[i + 1, j] + in[i, j - 1] + in[i, j + 1];
-      if constexpr (Shape != StencilShape::Cross) {
+      if constexpr (!std::same_as<Shape, Cross>) {
         sum += in[i - 1, j - 1] + in[i - 1, j + 1] + in[i + 1, j - 1] + in[i + 1, j + 1];
       }
-      if constexpr (Shape == StencilShape::Star) {
+      if constexpr (std::same_as<Shape, Star>) {
         sum += in[i - 2, j] + in[i + 2, j] + in[i, j - 2] + in[i, j + 2] + in[i - 2, j - 2] + in[i - 2, j + 2]
                + in[i + 2, j - 2] + in[i + 2, j + 2];
       }
-      out[i, j] = in[i, j] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+      out[i, j] = in[i, j] + sum / static_cast<Type>(Shape::neighbors);
     }
   }
 }
 
-template <StencilShape Shape, size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
+template <class Shape, size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
   requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut> && IsLayoutRight<MdSpanIn> && IsLayoutRight<MdSpanOut>
 auto loop_blocked(MdSpanIn in, MdSpanOut out) -> void {
   assert(in.extent(0) == out.extent(0));
@@ -115,31 +117,31 @@ auto loop_blocked(MdSpanIn in, MdSpanOut out) -> void {
 #if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
-  for (size_t x = HALO<Shape>; x < M - HALO<Shape>; x += TM) {
-    for (size_t y = HALO<Shape>; y < N - HALO<Shape>; y += TN) {
-      const size_t i_end = std::min(x + TM, M - HALO<Shape>);
-      const size_t j_end = std::min(y + TN, N - HALO<Shape>);
+  for (size_t x = Shape::halo; x < M - Shape::halo; x += TM) {
+    for (size_t y = Shape::halo; y < N - Shape::halo; y += TN) {
+      const size_t i_end = std::min(x + TM, M - Shape::halo);
+      const size_t j_end = std::min(y + TN, N - Shape::halo);
       for (size_t i = x; i < i_end; ++i) {
 #if defined(IAI_BENCH_ENABLE_OMP)
 #pragma omp simd
 #endif
         for (size_t j = y; j < j_end; ++j) {
           Type sum = in[i - 1, j] + in[i + 1, j] + in[i, j - 1] + in[i, j + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[i - 1, j - 1] + in[i - 1, j + 1] + in[i + 1, j - 1] + in[i + 1, j + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[i - 2, j] + in[i + 2, j] + in[i, j - 2] + in[i, j + 2] + in[i - 2, j - 2] + in[i - 2, j + 2]
                    + in[i + 2, j - 2] + in[i + 2, j + 2];
           }
-          out[i, j] = in[i, j] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[i, j] = in[i, j] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
     }
   }
 }
 
-template <StencilShape Shape, size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
+template <class Shape, size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
   requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
 auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
   static_assert(std::is_same_v<typename MdSpanIn::layout_type, layout_tiled::layout_rtr<TM, TN>>);
@@ -161,10 +163,10 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
       const size_t tx = std::min(TM, M - x);
       const size_t ty = std::min(TN, N - y);
 
-      const size_t gi_begin = std::max(x, HALO<Shape>);
-      const size_t gi_end   = std::min(x + tx, M - HALO<Shape>);
-      const size_t gj_begin = std::max(y, HALO<Shape>);
-      const size_t gj_end   = std::min(y + ty, N - HALO<Shape>);
+      const size_t gi_begin = std::max(x, Shape::halo);
+      const size_t gi_end   = std::min(x + tx, M - Shape::halo);
+      const size_t gj_begin = std::max(y, Shape::halo);
+      const size_t gj_end   = std::min(y + ty, N - Shape::halo);
       if (gi_begin >= gi_end || gj_begin >= gj_end) {
         continue;
       }
@@ -181,11 +183,11 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
       size_t fi_end   = 0;
       size_t fj_begin = 0;
       size_t fj_end   = 0;
-      if (tx > HALO<Shape> && ty > HALO<Shape>) {
-        fi_begin = std::max(li_begin, HALO<Shape>);
-        fi_end   = std::min(li_end, tx - HALO<Shape>);
-        fj_begin = std::max(lj_begin, HALO<Shape>);
-        fj_end   = std::min(lj_end, ty - HALO<Shape>);
+      if (tx > Shape::halo && ty > Shape::halo) {
+        fi_begin = std::max(li_begin, Shape::halo);
+        fi_end   = std::min(li_end, tx - Shape::halo);
+        fj_begin = std::max(lj_begin, Shape::halo);
+        fj_end   = std::min(lj_end, ty - Shape::halo);
       }
 
       for (size_t i = fi_begin; i < fi_end; ++i) {
@@ -194,14 +196,14 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
 #endif
         for (size_t j = fj_begin; j < fj_end; ++j) {
           Type sum = t_in[i - 1, j] + t_in[i + 1, j] + t_in[i, j - 1] + t_in[i, j + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += t_in[i - 1, j - 1] + t_in[i - 1, j + 1] + t_in[i + 1, j - 1] + t_in[i + 1, j + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += t_in[i - 2, j] + t_in[i + 2, j] + t_in[i, j - 2] + t_in[i, j + 2] + t_in[i - 2, j - 2]
                    + t_in[i - 2, j + 2] + t_in[i + 2, j - 2] + t_in[i + 2, j + 2];
           }
-          t_out[i, j] = t_in[i, j] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          t_out[i, j] = t_in[i, j] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
 
@@ -213,14 +215,14 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
             const auto gi = x + i;
             const auto gj = y + j;
             Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-            if constexpr (Shape != StencilShape::Cross) {
+            if constexpr (!std::same_as<Shape, Cross>) {
               sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
             }
-            if constexpr (Shape == StencilShape::Star) {
+            if constexpr (std::same_as<Shape, Star>) {
               sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                      + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
             }
-            out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+            out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
           }
         }
         continue;
@@ -231,14 +233,14 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
       for (size_t i = std::max(li_begin, fi_end); i < li_end; ++i) {
@@ -246,14 +248,14 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
       for (size_t i = std::max(li_begin, fi_begin); i < std::min(li_end, fi_end); ++i) {
@@ -261,27 +263,27 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
         for (size_t j = std::max(lj_begin, fj_end); j < lj_end; ++j) {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
     }
@@ -289,7 +291,7 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out) -> void {
 }
 
 #if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
-template <StencilShape Shape, size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
+template <class Shape, size_t TM, size_t TN, class MdSpanIn, class MdSpanOut>
   requires IsMdSpan2D<MdSpanIn> && IsMdSpan2D<MdSpanOut>
 auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
   static_assert(std::is_same_v<typename MdSpanIn::layout_type, layout_tiled::layout_rtr<TM, TN>>);
@@ -308,10 +310,10 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
       const size_t tx = std::min(TM, M - x);
       const size_t ty = std::min(TN, N - y);
 
-      const size_t gi_begin = std::max(x, HALO<Shape>);
-      const size_t gi_end   = std::min(x + tx, M - HALO<Shape>);
-      const size_t gj_begin = std::max(y, HALO<Shape>);
-      const size_t gj_end   = std::min(y + ty, N - HALO<Shape>);
+      const size_t gi_begin = std::max(x, Shape::halo);
+      const size_t gi_end   = std::min(x + tx, M - Shape::halo);
+      const size_t gj_begin = std::max(y, Shape::halo);
+      const size_t gj_end   = std::min(y + ty, N - Shape::halo);
       if (gi_begin >= gi_end || gj_begin >= gj_end) {
         continue;
       }
@@ -328,11 +330,11 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
       size_t fi_end   = 0;
       size_t fj_begin = 0;
       size_t fj_end   = 0;
-      if (tx > HALO<Shape> && ty > HALO<Shape>) {
-        fi_begin = std::max(li_begin, HALO<Shape>);
-        fi_end   = std::min(li_end, tx - HALO<Shape>);
-        fj_begin = std::max(lj_begin, HALO<Shape>);
-        fj_end   = std::min(lj_end, ty - HALO<Shape>);
+      if (tx > Shape::halo && ty > Shape::halo) {
+        fi_begin = std::max(li_begin, Shape::halo);
+        fi_end   = std::min(li_end, tx - Shape::halo);
+        fj_begin = std::max(lj_begin, Shape::halo);
+        fj_end   = std::min(lj_end, ty - Shape::halo);
       }
 
       for (size_t i = fi_begin; i < fi_end; ++i) {
@@ -341,14 +343,14 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
 #endif
         for (size_t j = fj_begin; j < fj_end; ++j) {
           Type sum = t_in[i - 1, j] + t_in[i + 1, j] + t_in[i, j - 1] + t_in[i, j + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += t_in[i - 1, j - 1] + t_in[i - 1, j + 1] + t_in[i + 1, j - 1] + t_in[i + 1, j + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += t_in[i - 2, j] + t_in[i + 2, j] + t_in[i, j - 2] + t_in[i, j + 2] + t_in[i - 2, j - 2]
                    + t_in[i - 2, j + 2] + t_in[i + 2, j - 2] + t_in[i + 2, j + 2];
           }
-          t_out[i, j] = t_in[i, j] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          t_out[i, j] = t_in[i, j] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
 
@@ -358,14 +360,14 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
             const auto gi = x + i;
             const auto gj = y + j;
             Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-            if constexpr (Shape != StencilShape::Cross) {
+            if constexpr (!std::same_as<Shape, Cross>) {
               sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
             }
-            if constexpr (Shape == StencilShape::Star) {
+            if constexpr (std::same_as<Shape, Star>) {
               sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                      + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
             }
-            out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+            out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
           }
         }
         continue;
@@ -376,14 +378,14 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
       for (size_t i = std::max(li_begin, fi_end); i < li_end; ++i) {
@@ -391,14 +393,14 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
       for (size_t i = std::max(li_begin, fi_begin); i < std::min(li_end, fi_end); ++i) {
@@ -406,27 +408,27 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
         for (size_t j = std::max(lj_begin, fj_end); j < lj_end; ++j) {
           const auto gi = x + i;
           const auto gj = y + j;
           Type sum      = in[gi - 1, gj] + in[gi + 1, gj] + in[gi, gj - 1] + in[gi, gj + 1];
-          if constexpr (Shape != StencilShape::Cross) {
+          if constexpr (!std::same_as<Shape, Cross>) {
             sum += in[gi - 1, gj - 1] + in[gi - 1, gj + 1] + in[gi + 1, gj - 1] + in[gi + 1, gj + 1];
           }
-          if constexpr (Shape == StencilShape::Star) {
+          if constexpr (std::same_as<Shape, Star>) {
             sum += in[gi - 2, gj] + in[gi + 2, gj] + in[gi, gj - 2] + in[gi, gj + 2] + in[gi - 2, gj - 2]
                    + in[gi - 2, gj + 2] + in[gi + 2, gj - 2] + in[gi + 2, gj + 2];
           }
-          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+          out[gi, gj] = in[gi, gj] + sum / static_cast<Type>(Shape::neighbors);
         }
       }
     }
@@ -434,21 +436,17 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out) -> void {
 }
 #endif
 
-template <StencilShape Shape, class MdSpanIn, class MdSpanOut>
+template <class Shape, class MdSpanIn, class MdSpanOut>
 auto iai_stencil(MdSpanIn in, MdSpanOut out) -> void {
-  enum Axes : size_t {
-    I,
-    J
-  };
-  const auto destination = iai::out<I, J>(out);
-  const auto source      = iai::in<I, J>(in);
-  constexpr auto points  = [] {
-    if constexpr (Shape == StencilShape::Cross) {
-      return iai::neighborhood<I, J>(
+  const auto destination = iai::out<0, 1>(out);
+  const auto source      = iai::in<0, 1>(in);
+  constexpr auto points  = [] -> auto {
+    if constexpr (std::same_as<Shape, Cross>) {
+      return iai::neighborhood<0, 1>(
         iai::offsets<iai::offset<0, 0>, iai::offset<-1, 0>, iai::offset<1, 0>, iai::offset<0, -1>, iai::offset<0, 1>>
       );
-    } else if constexpr (Shape == StencilShape::Box) {
-      return iai::neighborhood<I, J>(iai::offsets<
+    } else if constexpr (std::same_as<Shape, Box>) {
+      return iai::neighborhood<0, 1>(iai::offsets<
                                       iai::offset<0, 0>,
                                       iai::offset<-1, 0>,
                                       iai::offset<1, 0>,
@@ -459,7 +457,7 @@ auto iai_stencil(MdSpanIn in, MdSpanOut out) -> void {
                                       iai::offset<1, -1>,
                                       iai::offset<1, 1>>);
     } else {
-      return iai::neighborhood<I, J>(iai::offsets<
+      return iai::neighborhood<0, 1>(iai::offsets<
                                       iai::offset<0, 0>,
                                       iai::offset<-1, 0>,
                                       iai::offset<1, 0>,
@@ -479,20 +477,20 @@ auto iai_stencil(MdSpanIn in, MdSpanOut out) -> void {
                                       iai::offset<2, 2>>);
     }
   }();
-  iai::stencil(destination, source, points, [](const std::array<Type, NEIGHBORS<Shape> + 1>& neighbors) -> Type {
+  iai::stencil(destination, source, points, [](const std::array<Type, Shape::neighbors + 1>& neighbors) -> Type {
     Type sum = neighbors[1] + neighbors[2] + neighbors[3] + neighbors[4];
-    if constexpr (Shape != StencilShape::Cross) {
+    if constexpr (!std::same_as<Shape, Cross>) {
       sum += neighbors[5] + neighbors[6] + neighbors[7] + neighbors[8];
     }
-    if constexpr (Shape == StencilShape::Star) {
+    if constexpr (std::same_as<Shape, Star>) {
       sum += neighbors[9] + neighbors[10] + neighbors[11] + neighbors[12] + neighbors[13] + neighbors[14]
              + neighbors[15] + neighbors[16];
     }
-    return neighbors[0] + sum / static_cast<Type>(NEIGHBORS<Shape>);
+    return neighbors[0] + sum / static_cast<Type>(Shape::neighbors);
   });
 }
 
-template <StencilShape Shape>
+template <class Shape>
 auto run_bench(const Config& cfg, std::string_view fold_label) -> int {
   const std::array<std::string_view, 15> labels{
     "N-R",
@@ -603,15 +601,15 @@ auto run_bench(const Config& cfg, std::string_view fold_label) -> int {
         }
       }
     }
-    std::println(stderr, "{}: passed (n={}, points={})", label, cfg.n_, NEIGHBORS<Shape> + 1);
+    std::println(stderr, "{}: passed (n={}, points={})", label, cfg.n_, Shape::neighbors + 1);
   };
 #else
   ankerl::nanobench::Bench bs;
   bs.output(nullptr).timeUnit(1s, "s").relative(true).epochs(11).minEpochTime(50ms).warmup(3);
 #if defined(IAI_BENCH_ENABLE_OMP)
-  bs.title(std::format("{0}x{0} {1}C {2} P{3}", cfg.n_, omp_get_max_threads(), cfg.pattern_, NEIGHBORS<Shape> + 1));
+  bs.title(std::format("{0}x{0} {1}C {2} P{3}", cfg.n_, omp_get_max_threads(), cfg.pattern_, Shape::neighbors + 1));
 #else
-  bs.title(std::format("{0}x{0} 1C {1} P{2}", cfg.n_, cfg.pattern_, NEIGHBORS<Shape> + 1));
+  bs.title(std::format("{0}x{0} 1C {1} P{2}", cfg.n_, cfg.pattern_, Shape::neighbors + 1));
 #endif
   const auto run_case = [&](std::string_view label, auto, auto operation) -> void {
     if (cfg.implementation_ == "all" || cfg.implementation_ == label) {
@@ -673,7 +671,7 @@ auto run_bench(const Config& cfg, std::string_view fold_label) -> int {
 
 } // namespace
 
-auto main(int argc, char* argv[]) -> int {
+auto main(int argc, char* argv[]) -> int try {
   const auto fold_label = benchmark_utils::stencil_microtile_label<FoldSpan::mapping_type>();
   constexpr auto help   = "Execute the 2D stencil (center plus the average of its neighbors)\n\n"
                           "Usage: layout_tiled.benchmarks.stencil_2d [OPTIONS]\n\n"
@@ -728,14 +726,18 @@ auto main(int argc, char* argv[]) -> int {
     return 1;
   }
   if (cfg.pattern_ == "cross") {
-    return run_bench<StencilShape::Cross>(cfg, fold_label);
+    return run_bench<Cross>(cfg, fold_label);
   }
   if (cfg.pattern_ == "star") {
-    return run_bench<StencilShape::Star>(cfg, fold_label);
+    return run_bench<Star>(cfg, fold_label);
   }
   if (cfg.pattern_ == "box") {
-    return run_bench<StencilShape::Box>(cfg, fold_label);
+    return run_bench<Box>(cfg, fold_label);
   }
   std::println(stderr, "error: unknown pattern '{}'", cfg.pattern_);
+  return 1;
+} catch (const std::exception& e) {
+  std::fputs(e.what(), stderr);
+  std::fputc('\n', stderr);
   return 1;
 }

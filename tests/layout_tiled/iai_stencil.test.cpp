@@ -1351,7 +1351,7 @@ TEST(StencilProjected, FoldedAsymmetricDuplicatesNonlinear) {
 
 namespace {
 struct non_default_output {
-  double value;
+  double value; // NOLINT(misc-non-private-member-variables-in-classes)
   non_default_output() = delete;
   explicit non_default_output(double v) : value(v) {}
 };
