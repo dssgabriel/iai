@@ -6,15 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Configure host stencil work-block cache budgets through `IAI_PLC_BUDGET` and `IAI_SLC_BUDGET`.
+
 ### Changed
 
-- **Breaking (`iai::stencil`):** Aligned `iai::stencil` with `iai::md_map`'s non-mutating, binding-only interface:
-  - Output and input operands must be passed as bindings (`iai::out<Axes...>(dst)` or `iai::inout<Axes...>(dst)` with `iai::in<Axes...>(src)`), with strictly disjoint storage.
-  - Callables must be pure and value-returning (`fn(neighbors) -> value` for `iai::out`, `fn(current_out, neighbors) -> value` for `iai::inout`); `void`-returning mutating callables and 2-argument `iai::out(view, identity)` are statically rejected, and `iai::out` no longer requires a default-constructible output value type.
-
-### Removed
-
-- **Breaking (`iai::stencil`):** Removed the `iai::md_stencil` alias overloads and the raw `std::mdspan` overloads of `iai::stencil`.
+- **Breaking (`iai::stencil`):** Pass disjoint views as `iai::out<Axes...>(dst)` and `iai::in<Axes...>(src)`.
+  The pure updater takes `fn(neighbors)` and returns a value assignable to the destination reference.
+  This replaces the raw-view, initialized-output, and mutating call forms and removes the `iai::md_stencil` alias.
+- **Stencil execution:** Partition affine work into balanced slabs, favor contiguous rows within each slab, and expose disjoint storage to the affine SIMD kernel.
+- **Stencil benchmarks:** Select `cross`, `star`, or `box` with `--pattern` in 2D and 3D. Each adds the center to the mean of its neighbors. The `--delta` option has been removed.
 
 ## [0.1.0] - 2026-12-09
 

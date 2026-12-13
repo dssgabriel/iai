@@ -21,19 +21,18 @@ void stencil(Output output, Input input, Updater&& updater);
 
 **Arguments**
 
-- `output` is the output [operand binding](axes-bindings.md): either write-only 1-argument `iai::out<Axes...>(view)` or read-modify-write `iai::inout<Axes...>(view)`.
-  Two-argument `iai::out<Axes...>(view, identity)` and raw `std::mdspan` views are statically rejected.
-  For `iai::out`, the output value type does not need to be default-constructible.
+- `output` is the write-only [operand binding](axes-bindings.md) `iai::out<Axes...>(view)`.
+  The output value type does not need to be default-constructible.
 - `input` is the input binding `iai::in<Axes...>(view)` over the same axes and equal logical extents as `output`.
   The input element type may be `const` or differ from the output element type.
   Both bindings and the neighborhood must share the same axis order (`Axes...` covering `[0, rank)`).
 - `points` or `Points` is a neighborhood descriptor of the same rank as the views, with a nonzero, compile-time point count.
   Passing a `constexpr` descriptor as the non-type template argument `Points` keeps its exact offsets available at compile time.
-- `updater` is a pure, value-returning callable forwarded as `Updater&&`:
-  - With `iai::out`: invoked as `updater(neighbors)` with `std::array<InputView::value_type, point_count>` in descriptor order, returning a value assignable to `OutputView::reference`.
-  - With `iai::inout`: invoked as `updater(current_out, neighbors)` with the existing output value and neighbor array, returning a replacement value assignable to `OutputView::reference`.
-  - `void`-returning mutating callables are statically rejected.
-  - Must support concurrent calls under OpenMP.
+- `updater` is a pure, value-returning callable forwarded as `Updater&&`.
+  Iai calls `updater(neighbors)` with a `std::array<InputView::value_type, point_count>` in descriptor order.
+  The returned value must be assignable to `OutputView::reference`.
+  The updater may read immutable parameters. Access to the destination's backing storage is reserved for the executor's assignment.
+  The updater must support concurrent calls under OpenMP.
 
 **Returns**
 
@@ -49,6 +48,23 @@ If both are base tiled, their tile extents must match.
 Input and output storage must be disjoint, including partial overlap.
 Debug builds check dynamic extent mismatches and overlap when the accessor and handle permit it.
 The preconditions also apply to custom accessors.
+
+To update an existing destination using both its current values and a stencil result, compute the stencil into a disjoint temporary, then combine the two with [`md_map`](md-map.md) over the admitted interior.
+
+#### Host cache budgets
+
+Set these environment variables before launching the program to tune automatic stencil work blocks.
+
+- `IAI_PLC_BUDGET` sets the private-cache budget per thread.
+- `IAI_SLC_BUDGET` sets the shared-cache budget for the team. Iai divides it by the number of threads used for planning.
+
+Both settings apply to affine, tiled, and microtile planners. When both are set, Iai uses the smaller per-thread budget.
+Each value is a positive integer in bytes, optionally followed by `B`, `KiB`, `MiB`, or `GiB`.
+For example, launch an executable with `IAI_PLC_BUDGET=16KiB IAI_SLC_BUDGET=1MiB ./my_program`.
+Iai reads both variables on the first automatic plan. If neither value is valid, Iai uses a `1MiB` budget per work block.
+
+The budgets are targets for the estimated input footprint, including the halo, plus the output footprint of a work block.
+The smallest executable block can exceed its budget. The flat center-only executor and tiled subviews that use fixed tile-by-tile traversal don't use these budgets.
 
 ### `iai::neighborhood`
 

@@ -27,28 +27,37 @@ The native point-displacement recipe also supplies the microtile source/lane
 recipe, avoiding a second implementation of signed tile-boundary arithmetic.
 Static recipes remain visible inside outlined computational functions.
 
-`stencil_apply` centralizes value-returning callback invocation (`out` and
-`inout`) and the final store across affine, packet, reference and microtile
-computation.
-The reference walker preserves its original neighbor-access sequencing. Source
-restriction and the unrestricted destination remain at the existing raw-pointer
-ABI boundaries, so captured previous-output reads remain supported.
+`stencil_apply` assigns the result of `updater(neighbors)` through the output
+accessor in affine, packet, reference and microtile execution. The reference
+walker preserves its neighbor-access sequencing. The unit-stride affine,
+native packet, and microtile raw-pointer entry points restrict both operands. Microtile fringe
+views derive their handles from the same raw pointers as the full spans.
+See [value-returning-optimizations.md](value-returning-optimizations.md) for
+follow-up store experiments.
+
+A one-point neighborhood at the center covers the full domain. With ordinary
+arithmetic operands and identical, exhaustive mappings, dispatch can walk the
+two physical spans directly. Evaluation still supplies a one-element neighbor
+array to the updater.
 
 These internal descriptions introduce no dynamic allocation, public plan,
 expression DSL or asynchronous execution.
 
-Worker partitions are distinct from physical storage tiles. Standard affine
-storage uses logical blocks with a nominal 256-KiB input-plus-output budget,
-a contiguous extent capped at 1024 for rank two and higher (128 for rank one),
-and a bounded search of streaming and balanced aspect ratios. Growth chooses
-the axis with the best useful-volume-to-footprint ratio, subject to the halo
-bound and available independent work. Selection maximizes useful volume, then
-contiguous length, then minimizes footprint; the original streaming candidate
-is retained. Pure affine work grids start at the admitted interior origin,
+Worker partitions are distinct from physical storage tiles. Ordinary affine
+views with a common unit-stride axis first divide the admitted interior into
+balanced slabs, splitting slower axes first. Each slab then walks its own
+cache blocks. The bounded shape search considers a full contiguous row and
+prefers longer inner runs when the stencil has an axial halo or one output
+plane and its input halo fit within the cache budget. Otherwise it ranks
+blocks by useful volume, then contiguous length and estimated footprint.
+Pure affine work grids start at the admitted interior origin,
 with ceiling-divided admitted lengths for both parallelism checks and actual
 work decoding. Native and mixed work grids retain physical zero alignment.
-First-axis-contiguous `layout_stride` views use
-the same left-major orientation for blocks and element loops.
+First-axis-contiguous `layout_stride` views use left-major work order. For
+ordinary affine operands with `layout_stride` output, dispatch can select a
+shared unit-stride axis for the inner loop. Affine block sizing favors that
+axis, and each block binds taps in logical coordinate order before permuting
+its local loop axes.
 
 Offline experiments can specialize the internal `stencil_experiment_policy`
 before instantiation to fix the logical work shape, work/inner traversal order,
@@ -57,12 +66,12 @@ and native grids identically zero aligned; physical tile splitting still applies
 `inspect_stencil_work_plan` exposes the selected grid and optional modeled
 footprint. `inspect_stencil_address_plan` summarizes static full-tile sources,
 spans and fringe volume; these are structural bounds, not measured traffic.
-The benchmark experiment header provides compile-time controls, and the 3D
-`PLAN-IJK-SR`/`PLANSIMD-IJK-SR` baselines use the same logical boxes with ordinary
-indexing, differing only in explicit SIMD authorization. Default calls keep the
-existing policy; inspection adds no footprint-model calculation to execution.
+The executor skips the optional inspection-only footprint calculation.
 
-Native execution uses a nominal 1-MiB footprint budget. Large physical tiles can
+Automatic host stencil plans share a nominal 1-MiB footprint budget.
+`IAI_PLC_BUDGET` sets a per-thread limit and `IAI_SLC_BUDGET` sets a limit
+divided among the planned threads. When both are valid, the tighter limit
+sets the block budget. Large physical tiles can
 be split into independent slabs, and neighboring small tiles can share a worker
 partition. Selection retains enough independent partitions for the available
 OpenMP workers when possible. Grouped execution still visits each physical tile
@@ -116,10 +125,8 @@ For supported nonvolatile arithmetic/default-accessor operands, each tap's
 compile-time packet recipe describes one interval or the prefix/suffix around
 one physical cut. Constant-lane expansion exposes these intervals to compiler
 SLP without a point-by-lane buffer or a different callback type. An outlined
-row leaf takes a restricted source pointer under the existing disjoint-field
-contract; the destination stays unrestricted so a callback may read its own
-previous output through a capture. This boundary is once per physical piece,
-and packet-free descriptions retain the existing executor. Native strides are
+row leaf takes restricted source and destination pointers once per physical piece.
+Packet-free descriptions retain the existing executor. Native strides are
 recovered from mapping types inside the leaf. Partitions, crossing events,
 packet membership and general accessor/runtime/clipped fallbacks are unchanged.
 
@@ -164,7 +171,8 @@ cache blocks grouped for assignment, independently of cache shape; `grain` is a
 legacy alias. Count-based assignment also remains an overflow fallback. A
 cache-block function either calls an outlined line helper or inlines that same
 computation. This is an inlining experiment, not another architectural layer.
-Destination access remains unrestricted. Full-block admission is checked once.
+The row kernels restrict both source and destination pointers and check
+full-block admission once.
 
 The bounded planner considers streaming, balanced and axis-biased shapes with
 a nominal 1-MiB full-footprint budget. Its score accounts for clipped source
