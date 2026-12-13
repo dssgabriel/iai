@@ -13,9 +13,6 @@ destination reference. The updater may read immutable parameters. Only the
 executor's assignment accesses destination storage. The single-step call
 preserves the output halo.
 
-For four-thread timings of the current workloads, see the
-[M3 benchmark report](../../../benchmarks/reports/stencil/m3-cross-star-box.md).
-
 ## 2. Destination aliasing and portable traversal
 
 - The outlined native packet and microtile kernels restrict their source and
@@ -34,9 +31,6 @@ A future device executor can use the same common-stride selection to assign
 adjacent output addresses to adjacent threads. The flat path also fits a
 one-thread-per-output traversal.
 
-Measured traversal and code-generation results are in the
-[M3 report](../../../benchmarks/reports/stencil/write-only-traversal-m3.md).
-
 ## 3. Experiment: decoupled evaluation and stores
 
 Packet and rolling-fragment kernels can evaluate a bounded array of output
@@ -49,9 +43,7 @@ Measure against the restricted direct-store path with GCC and Clang, including
 `star` r=8 and `box` r=1 for register-pressure regressions. Use nonthrowing
 benchmark equivalents to exercise the prototype. One output per GPU thread
 allows contiguous stores across threads without requiring a per-thread array.
-The [M3 experiment](../../../benchmarks/reports/stencil/write-only-traversal-m3.md#staging)
-showed layout- and compiler-dependent tradeoffs. The production leaves use
-direct assignment.
+The production kernels use direct assignment.
 
 ## 4. Experiment: non-temporal stores for large grids
 

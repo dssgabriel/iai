@@ -16,7 +16,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   The pure updater takes `fn(neighbors)` and returns a value assignable to the destination reference.
   This replaces the raw-view, initialized-output, and mutating call forms and removes the `iai::md_stencil` alias.
 - **Stencil execution:** Partition affine work into balanced slabs, favor contiguous rows within each slab, and expose disjoint storage to the affine SIMD kernel.
-- **Stencil benchmarks:** Select `cross`, `star`, or `box` with `--pattern` in 2D and 3D. Each adds the center to the mean of its neighbors. The `--delta` option has been removed.
 
 ## [0.1.0] - 2026-12-09
 
