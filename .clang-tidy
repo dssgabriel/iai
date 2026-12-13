@@ -26,6 +26,7 @@ Checks:
   performance-*,
   portability-*,
   -readability-identifier-*,
+  -readability-uppercase-literal-suffix,
   '
 HeaderFilterRegex: '.*/layout_tiled/(include|src|example|tests)/.*\.(hpp)$'
 WarningsAsErrors: 'clang*'
