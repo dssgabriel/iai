@@ -42,11 +42,12 @@ if(IAI_ENABLE_DEVICE_OFFLOAD)
 endif()
 
 # --- PROJECT DEPENDENCIES --- #
+include(GNUInstallDirs)
 include(FetchContent)
 if(IAI_ENABLE_KOKKOS_MDSPAN)
-  set(MDSPAN_INSTALL_STDMODE_HEADERS ON CACHE BOOL "Install the mdspan compatibility headers" FORCE)
   FetchContent_Declare(
     mdspan
+    EXCLUDE_FROM_ALL
     GIT_REPOSITORY https://github.com/kokkos/mdspan.git
     GIT_TAG e632e5d1b5c312f2c2e4cb222591db6a4f75dc57 # 5.3.0
   )
@@ -126,6 +127,10 @@ add_subdirectory(include/layout_tiled)
 add_subdirectory(include/iai)
 
 if(IAI_ENABLE_KOKKOS_MDSPAN)
+  # Install the bundled headers without upstream's CMake package scripts.
+  install(DIRECTORY "${mdspan_SOURCE_DIR}/include/mdspan" "${mdspan_SOURCE_DIR}/include/experimental"
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+  )
   get_directory_property(mdspan_version DIRECTORY "${mdspan_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
   install(PACKAGE_INFO mdspan EXPORT mdspanTargets VERSION ${mdspan_version})
 endif()

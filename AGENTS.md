@@ -12,7 +12,7 @@ execution primitives (`iai`).
 - `benchmarks/` — Microbenchmarks (`gemm`, `gemv`, `tensor_contraction`, `stencil_2d`, `stencil_3d`) and recorded performance reports (`benchmarks/reports/`).
 - `docs/src/` — User-facing API guides (`docs/src/README.md`).
 - `design/` — Living architecture, computational model, RFCs, and internal design notes mirroring `include/` (`design/README.md`).
-- `cmake/`, `.github/workflows/` — CMake install config and CI (`build.yml`, `lint.yml`).
+- `CMakeLists.txt`, `.github/workflows/` — CMake build, CPS packaging and CI (`build.yml`, `lint.yml`).
 
 ## Design and context documents (`design/`)
 

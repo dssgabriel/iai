@@ -8,12 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Install CPS metadata for `layout_tiled`, `iai` and the bundled Kokkos mdspan provider.
 - Configure host stencil work-block cache budgets through `IAI_PLC_BUDGET` and `IAI_SLC_BUDGET`.
 
 ### Changed
 
-- Require CMake 4.5 or later to configure Iai.
+- **Breaking (packaging)** Iai requires CMake 4.5 and installs only CPS package metadata.
+  Replace `find_package(layout-tiled CONFIG REQUIRED)` with `find_package(iai CONFIG REQUIRED)`
+  for execution or tuning, or `find_package(layout_tiled CONFIG REQUIRED)` for layouts alone.
+  The three public target names are unchanged.
 - **Breaking (`iai::stencil`):** Pass disjoint views as `iai::out<Axes...>(dst)` and `iai::in<Axes...>(src)`.
   The pure updater takes `fn(neighbors)` and returns a value assignable to the destination reference.
   This replaces the raw-view, initialized-output, and mutating call forms and removes the `iai::md_stencil` alias.

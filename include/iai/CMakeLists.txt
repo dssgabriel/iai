@@ -45,14 +45,6 @@ target_sources(
 )
 target_link_libraries(iai INTERFACE layout_tiled::layout_tiled iai::tuning)
 
-include(GNUInstallDirs)
-
-install(
-  EXPORT iai-targets
-  FILE iai-targets.cmake
-  NAMESPACE iai::
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout-tiled
-)
 install(
   TARGETS iai_tuning
   EXPORT iai-targets

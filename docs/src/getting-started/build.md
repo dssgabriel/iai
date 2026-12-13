@@ -4,35 +4,28 @@ Iai is header-only and requires a C++26 compiler (GCC or Clang) and CMake >= 4.5
 
 ## Install and `find_package`
 
-Install the headers, CMake config and Common Package Specification (CPS) files.
+Install the headers and Common Package Specification (CPS) files into a clean prefix.
 
 ```bash
 cmake -B build
 cmake --install build --prefix /path/to/prefix
 ```
 
-Then link either the full library (`iai::iai`, which transitively links `layout_tiled::layout_tiled`) or the tiled layouts standalone:
+Configure your application with `-DCMAKE_PREFIX_PATH=/path/to/prefix`.
+For the full library, add these lines to your application's `CMakeLists.txt`.
 
 ```cmake
-find_package(layout-tiled CONFIG REQUIRED)
+find_package(iai CONFIG REQUIRED)
 target_link_libraries(my_app PRIVATE iai::iai)
-# or layouts only:
-# target_link_libraries(my_app PRIVATE layout_tiled::layout_tiled)
 ```
 
-### CPS packages
-
-Set `CMAKE_PREFIX_PATH` to the installation prefix. With CMake 4.5 or later, choose
-one of the following packages and link the target you need.
+`iai::iai` brings in both layouts and tuning. To use either independently,
+choose the corresponding package and target below.
 
 | Package lookup | Target | Requirements |
 | :--- | :--- | :--- |
 | `find_package(layout_tiled CONFIG REQUIRED)` | `layout_tiled::layout_tiled` | C++26 and the selected mdspan provider |
 | `find_package(iai CONFIG REQUIRED)` | `iai::tuning` | C++23 for `<iai/tuning/storage.hpp>` |
-| `find_package(iai CONFIG REQUIRED)` | `iai::iai` | C++26, links the layouts and tuning targets |
-
-The CPS layout package uses an underscore. The existing `layout-tiled` CMake
-config uses a hyphen and still provides all three targets.
 
 Keep the installation together when relocating it. The default installation
 includes Kokkos mdspan and its compatibility headers. With
@@ -60,7 +53,7 @@ target_link_libraries(my_app PRIVATE iai::iai)
 Iai algorithms parallelize across independent output regions automatically when compiled with OpenMP. Link `OpenMP::OpenMP_CXX` (or pass `-fopenmp`) in your consuming target:
 
 ```cmake
-find_package(OpenMP REQUIRED)
+find_package(OpenMP REQUIRED COMPONENTS CXX)
 target_link_libraries(my_app PRIVATE iai::iai OpenMP::OpenMP_CXX)
 ```
 

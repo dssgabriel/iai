@@ -34,8 +34,8 @@ Every `iai` algorithm (`md_map`, `md_copy`, `md_reduce`, and `stencil`) automati
 In your `CMakeLists.txt`:
 
 ```cmake
-find_package(layout-tiled CONFIG REQUIRED)
-find_package(OpenMP REQUIRED)
+find_package(iai CONFIG REQUIRED)
+find_package(OpenMP REQUIRED COMPONENTS CXX)
 
 add_executable(my_stencil main.cpp)
 target_link_libraries(my_stencil PRIVATE iai::iai OpenMP::OpenMP_CXX)

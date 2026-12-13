@@ -1,9 +1,6 @@
-add_library(layout_tiled.compile_flags INTERFACE)
-# Require C++26
-target_compile_features(layout_tiled.compile_flags INTERFACE cxx_std_26)
-
 add_library(layout_tiled INTERFACE)
 add_library(layout_tiled::layout_tiled ALIAS layout_tiled)
+target_compile_features(layout_tiled INTERFACE cxx_std_26)
 target_sources(
   layout_tiled
   INTERFACE
@@ -19,45 +16,14 @@ target_sources(
 if(IAI_ENABLE_DEVICE_OFFLOAD)
   target_compile_definitions(layout_tiled INTERFACE IAI_ENABLE_DEVICE_OFFLOAD)
 endif()
-target_link_libraries(layout_tiled INTERFACE layout_tiled.compile_flags)
 if(IAI_ENABLE_KOKKOS_MDSPAN)
   target_compile_definitions(layout_tiled INTERFACE LAYOUT_TILED_KOKKOS_MDSPAN)
   target_link_libraries(layout_tiled INTERFACE mdspan::mdspan)
 endif()
 
-# --- PACKAGING --- #
-include(GNUInstallDirs)
-include(CMakePackageConfigHelpers)
-
-configure_package_config_file(
-  ${PROJECT_SOURCE_DIR}/cmake/config.cmake.in
-  ${PROJECT_BINARY_DIR}/cmake/layout_tiled/layout-tiled-config.cmake
-  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout-tiled
-  NO_SET_AND_CHECK_MACRO
-  NO_CHECK_REQUIRED_COMPONENTS_MACRO
-)
-
-# Install CMake package config files
 install(
-  FILES
-    ${PROJECT_BINARY_DIR}/cmake/layout_tiled/layout-tiled-config.cmake
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout-tiled
-)
-install(
+  TARGETS layout_tiled
   EXPORT layout-tiled-targets
-  FILE layout-tiled-targets.cmake
-  NAMESPACE layout_tiled::
-  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/layout-tiled
-)
-
-# Export and install library headers
-install(
-  TARGETS
-    layout_tiled
-    layout_tiled.compile_flags
-  EXPORT layout-tiled-targets
-  FILE_SET
-  layout_tiled_public_headers
-  FILE_SET
-  layout_tiled_detail_headers
+  FILE_SET layout_tiled_public_headers
+  FILE_SET layout_tiled_detail_headers
 )

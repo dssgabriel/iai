@@ -18,7 +18,6 @@ WORKDIR /layout-tiled
 
 COPY include/ ./include
 COPY benchmarks/ ./benchmarks
-COPY cmake/ ./cmake
 COPY CMakeLists.txt .
 
 WORKDIR /layout-tiled/build

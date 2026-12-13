@@ -1,9 +1,7 @@
 cmake_minimum_required(VERSION 4.5)
 project(package_consumer LANGUAGES CXX)
 
-if(NOT USE_CPS)
-  find_package(layout-tiled CONFIG REQUIRED CONFIGS layout-tiled-config.cmake)
-elseif(CONSUMER STREQUAL "layouts")
+if(CONSUMER STREQUAL "layouts")
   find_package(layout_tiled CONFIG REQUIRED)
   if(NOT layout_tiled_CONFIG MATCHES "/layout_tiled[.]cps$" OR TARGET iai::iai)
     message(FATAL_ERROR "Expected standalone layouts from CPS, got ${layout_tiled_CONFIG}")

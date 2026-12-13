@@ -31,7 +31,6 @@ jobs:
         filters: |
           build:
             - '**/CMakeLists.txt'
-            - 'cmake/**'
             - 'CMakePresets.json'
             - 'tests/package/**'
             - '.github/workflows/build.yml'
@@ -136,5 +135,5 @@ jobs:
 
       - name: Configure
         run: cmake -B build
-      - name: Test relocated CMake and CPS packages
+      - name: Test relocated CPS packages
         run: bash tests/package/check.sh build Release ON
