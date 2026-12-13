@@ -46,7 +46,7 @@ jobs:
       - name: Get CMake & Ninja
         uses: lukka/get-cmake@v4.5.1
         with:
-          cmakeVersion: "~3.31.0"
+          cmakeVersion: "~4.5.0"
           ninjaVersion: "^1.12.1"
 
       - name: Configure

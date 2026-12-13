@@ -8,7 +8,7 @@ To use Iai, you will need:
 
 - A compatible operating system (Linux or macOS)
 - A compatible C++ compiler that supports C++26 (GCC or Clang)
-- CMake (>= 3.30) and a compatible build tool for building the project
+- CMake (>= 4.5) and a compatible build tool for building the project
   - Ninja recommended and used in our preset workflows
 
 See [Build and integration](build.md) for CMake options and project integration details.

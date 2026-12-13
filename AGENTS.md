@@ -33,7 +33,7 @@ public APIs; verify current behavior against `include/`, `tests/`, and `docs/src
 
 ## Build and test
 
-Requires a C++26 compiler (**GCC or Clang**), CMake >= 3.30, and Ninja.
+Requires a C++26 compiler (**GCC or Clang**), CMake >= 4.5, and Ninja.
 
 Use the compiler-agnostic workflow presets in `CMakePresets.json` (selecting the compiler via `CXX`, a Spack environment, or a gitignored `CMakeUserPresets.json`):
 

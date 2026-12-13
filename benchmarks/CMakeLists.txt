@@ -9,9 +9,6 @@ set(
   tensor_contraction
 )
 
-if(IAI_BENCH_ENABLE_OMP)
-  find_package(OpenMP REQUIRED)
-endif()
 if(IAI_BENCH_ENABLE_BLAS)
   find_package(BLAS REQUIRED)
   find_path(

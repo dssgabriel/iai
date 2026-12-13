@@ -16,14 +16,12 @@ target_sources(
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
     FILES detail/basic_tiled_mapping.hpp detail/common.hpp detail/macros.hpp
 )
-target_compile_definitions(
-  layout_tiled
-  INTERFACE
-    $<$<BOOL:${IAI_ENABLE_KOKKOS_MDSPAN}>:LAYOUT_TILED_KOKKOS_MDSPAN>
-    $<$<BOOL:${IAI_ENABLE_DEVICE_OFFLOAD}>:IAI_ENABLE_DEVICE_OFFLOAD>
-)
+if(IAI_ENABLE_DEVICE_OFFLOAD)
+  target_compile_definitions(layout_tiled INTERFACE IAI_ENABLE_DEVICE_OFFLOAD)
+endif()
 target_link_libraries(layout_tiled INTERFACE layout_tiled.compile_flags)
 if(IAI_ENABLE_KOKKOS_MDSPAN)
+  target_compile_definitions(layout_tiled INTERFACE LAYOUT_TILED_KOKKOS_MDSPAN)
   target_link_libraries(layout_tiled INTERFACE mdspan::mdspan)
 endif()
 

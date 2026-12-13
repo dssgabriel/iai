@@ -112,7 +112,6 @@ foreach(test ${ALL_TESTS})
   endif()
 
   if(test MATCHES "^iai_stencil" AND IAI_BENCH_ENABLE_OMP)
-    find_package(OpenMP REQUIRED)
     target_link_libraries(layout_tiled.tests.${test} PRIVATE OpenMP::OpenMP_CXX)
   endif()
 

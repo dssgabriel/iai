@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.30)
+cmake_minimum_required(VERSION 4.5)
 
 project(layout-tiled VERSION 0.1.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for `std::mdspan`")
 
@@ -124,6 +124,17 @@ endif()
 # --- PROJECT TARGETS --- #
 add_subdirectory(include/layout_tiled)
 add_subdirectory(include/iai)
+
+if(IAI_ENABLE_KOKKOS_MDSPAN)
+  get_directory_property(mdspan_version DIRECTORY "${mdspan_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
+  install(PACKAGE_INFO mdspan EXPORT mdspanTargets VERSION ${mdspan_version})
+endif()
+install(PACKAGE_INFO layout_tiled EXPORT layout-tiled-targets VERSION ${PROJECT_VERSION})
+install(PACKAGE_INFO iai EXPORT iai-targets VERSION ${PROJECT_VERSION})
+
+if(IAI_BENCH_ENABLE_OMP AND (IAI_BUILD_TESTS OR IAI_BUILD_BENCHMARKS))
+  find_package(OpenMP REQUIRED COMPONENTS CXX)
+endif()
 
 if(IAI_BUILD_TESTS)
   enable_testing()

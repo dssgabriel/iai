@@ -1,10 +1,10 @@
 # Build and integration
 
-Iai is header-only and requires a C++26 compiler (GCC or Clang) and CMake >= 3.30.
+Iai is header-only and requires a C++26 compiler (GCC or Clang) and CMake >= 4.5.
 
 ## Install and `find_package`
 
-Install the headers and CMake package config:
+Install the headers, CMake config and Common Package Specification (CPS) files.
 
 ```bash
 cmake -B build
@@ -19,6 +19,25 @@ target_link_libraries(my_app PRIVATE iai::iai)
 # or layouts only:
 # target_link_libraries(my_app PRIVATE layout_tiled::layout_tiled)
 ```
+
+### CPS packages
+
+Set `CMAKE_PREFIX_PATH` to the installation prefix. With CMake 4.5 or later, choose
+one of the following packages and link the target you need.
+
+| Package lookup | Target | Requirements |
+| :--- | :--- | :--- |
+| `find_package(layout_tiled CONFIG REQUIRED)` | `layout_tiled::layout_tiled` | C++26 and the selected mdspan provider |
+| `find_package(iai CONFIG REQUIRED)` | `iai::tuning` | C++23 for `<iai/tuning/storage.hpp>` |
+| `find_package(iai CONFIG REQUIRED)` | `iai::iai` | C++26, links the layouts and tuning targets |
+
+The CPS layout package uses an underscore. The existing `layout-tiled` CMake
+config uses a hyphen and still provides all three targets.
+
+Keep the installation together when relocating it. The default installation
+includes Kokkos mdspan and its compatibility headers. With
+`IAI_ENABLE_KOKKOS_MDSPAN=OFF`, consumers must supply a standard library with
+`<mdspan>`. The tuning target itself has no mdspan dependency.
 
 ## `FetchContent`
 

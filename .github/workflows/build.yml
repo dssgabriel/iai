@@ -32,6 +32,8 @@ jobs:
           build:
             - '**/CMakeLists.txt'
             - 'cmake/**'
+            - 'CMakePresets.json'
+            - 'tests/package/**'
             - '.github/workflows/build.yml'
           core:
             - 'include/layout_tiled/**'
@@ -56,7 +58,7 @@ jobs:
       - name: Get CMake & Ninja
         uses: lukka/get-cmake@v4.5.1
         with:
-          cmakeVersion: "~3.31.0"
+          cmakeVersion: "~4.5.0"
           ninjaVersion: "^1.12.1"
 
       - name: Configure
@@ -85,7 +87,7 @@ jobs:
       - name: Get CMake & Ninja
         uses: lukka/get-cmake@v4.5.1
         with:
-          cmakeVersion: "~3.31.0"
+          cmakeVersion: "~4.5.0"
           ninjaVersion: "^1.12.1"
       - name: Get OpenBLAS and OpenMP
         run: sudo apt update && sudo apt install libopenblas-dev libomp-dev
@@ -129,12 +131,10 @@ jobs:
       - name: Get CMake & Ninja
         uses: lukka/get-cmake@v4.5.1
         with:
-          cmakeVersion: "~3.31.0"
+          cmakeVersion: "~4.5.0"
           ninjaVersion: "^1.12.1"
 
       - name: Configure
         run: cmake -B build
-      - name: Build
-        run: |
-          cmake --install build --prefix /opt/layout_tiled
-          find /opt/layout_tiled -type f
+      - name: Test relocated CMake and CPS packages
+        run: bash tests/package/check.sh build Release ON
