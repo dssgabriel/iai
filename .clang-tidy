@@ -14,6 +14,7 @@ Checks:
   google-*,
   -google-readability-avoid-underscore-in-googletest-name,
   hicpp-*,
+  -hicpp-uppercase-literal-suffix,
   -hicpp-named-parameter,
   llvm-*,
   -llvm-header-guard,
@@ -26,6 +27,7 @@ Checks:
   performance-*,
   portability-*,
   -readability-identifier-*,
+  -readability-uppercase-literal-suffix,
   '
 HeaderFilterRegex: '.*/layout_tiled/(include|src|example|tests)/.*\.(hpp)$'
 WarningsAsErrors: 'clang*'

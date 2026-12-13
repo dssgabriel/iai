@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Configure host stencil work-block cache budgets through `IAI_PLC_BUDGET` and `IAI_SLC_BUDGET`.
+
+### Changed
+
+- **Breaking (`iai::stencil`):** Pass disjoint views as `iai::out<Axes...>(dst)` and `iai::in<Axes...>(src)`.
+  The pure updater takes `fn(neighbors)` and returns a value assignable to the destination reference.
+  This replaces the raw-view, initialized-output, and mutating call forms and removes the `iai::md_stencil` alias.
+- **Stencil execution:** Partition affine work into balanced slabs, favor contiguous rows within each slab, and expose disjoint storage to the affine SIMD kernel.
+
 ## [0.1.0] - 2026-12-09
 
 ### Added

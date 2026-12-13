@@ -7,12 +7,16 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <charconv>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 
@@ -28,6 +32,61 @@
 #include "projected_view.hpp"
 
 namespace iai::detail {
+
+inline constexpr std::size_t stencil_default_cache_budget = 1024UL * 1024UL;
+
+inline auto parse_stencil_cache_budget(std::string_view value) noexcept -> std::size_t {
+  if (value.empty()) {
+    return 0;
+  }
+  std::size_t amount               = 0;
+  const auto* begin                = value.data();
+  const auto* end                  = begin + value.size();
+  const auto [suffix_begin, error] = std::from_chars(begin, end, amount);
+  if (error != std::errc{}) {
+    return 0;
+  }
+  const std::string_view suffix(suffix_begin, end);
+  std::size_t unit = 1;
+  if (suffix == "KiB") {
+    unit = 1024;
+  } else if (suffix == "MiB") {
+    unit = 1024UL * 1024UL;
+  } else if (suffix == "GiB") {
+    unit = 1024UL * 1024UL * 1024UL;
+  } else if (!suffix.empty() && suffix != "B") {
+    return 0;
+  }
+  return amount <= std::numeric_limits<std::size_t>::max() / unit ? amount * unit : 0;
+}
+
+inline auto stencil_cache_budget_from_environment(const char* name) noexcept -> std::size_t {
+  const auto* value = std::getenv(name);
+  return value == nullptr ? 0 : parse_stencil_cache_budget(value);
+}
+
+struct stencil_cache_budgets {
+  // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes)
+  std::size_t private_bytes{}, shared_bytes{};
+
+  [[nodiscard]] constexpr auto per_worker(std::size_t workers, std::size_t fallback) const noexcept -> std::size_t {
+    if (shared_bytes == 0) {
+      return private_bytes == 0 ? fallback : private_bytes;
+    }
+    const auto share = std::max(std::size_t{1}, shared_bytes / std::max(std::size_t{1}, workers));
+    return private_bytes == 0 ? share : std::min(private_bytes, share);
+  }
+};
+
+inline auto
+stencil_host_cache_budget(std::size_t workers, std::size_t fallback = stencil_default_cache_budget) noexcept
+  -> std::size_t {
+  static const stencil_cache_budgets budgets{
+    stencil_cache_budget_from_environment("IAI_PLC_BUDGET"),
+    stencil_cache_budget_from_environment("IAI_SLC_BUDGET")
+  };
+  return budgets.per_worker(workers, fallback);
+}
 
 // Offline experiments only. Specialize before instantiating a stencil; normal
 // calls retain the deterministic policy below. A nonzero shape uses the same
@@ -75,8 +134,6 @@ consteval auto valid_stencil_call() -> bool {
     if constexpr (Output::rank() != Axes::size || Input::rank() != Axes::size
                   || !std::same_as<Axes, typename Points::axes_type> || !stencil_mapping_supported<Output>()
                   || !stencil_mapping_supported<Input>() || std::is_const_v<typename Output::element_type>
-                  || !std::is_default_constructible_v<typename Output::value_type>
-                  || !std::is_assignable_v<typename Output::reference, typename Output::value_type>
                   || !std::is_constructible_v<typename Input::value_type, typename Input::reference>) {
       return false;
     } else {
@@ -93,10 +150,11 @@ consteval auto valid_stencil_call() -> bool {
         }
       }
       using neighbors = std::array<typename Input::value_type, Points::size>;
-      if constexpr (!std::is_invocable_v<Updater&, typename Output::value_type&, neighbors>) {
+      if constexpr (!std::is_invocable_v<Updater&, neighbors>) {
         return false;
       } else {
-        return std::is_void_v<std::invoke_result_t<Updater&, typename Output::value_type&, neighbors>>;
+        using result_t = std::invoke_result_t<Updater&, neighbors>;
+        return std::is_assignable_v<typename Output::reference, result_t>;
       }
     }
   }
@@ -201,10 +259,9 @@ consteval auto stencil_block_shape() {
     shape.fill(1);
     constexpr auto bytes = sizeof(typename Output::value_type) + sizeof(typename Input::value_type);
     // Longer contiguous segments amortize region setup and sustain streaming
-    // bandwidth. This is a nominal private-cache budget, not cache discovery.
-    constexpr std::size_t block_budget = 256UL * 1024UL;
-    constexpr std::size_t inner_limit  = Output::rank() == 1 ? 128 : 1024;
-    std::size_t remaining              = std::max(std::size_t{1}, block_budget / bytes);
+    // bandwidth. The host work planner applies the configured budget to this seed.
+    constexpr std::size_t inner_limit = Output::rank() == 1 ? 128 : 1024;
+    std::size_t remaining             = std::max(std::size_t{1}, stencil_default_cache_budget / bytes);
     for (std::size_t position = 0; position < Output::rank(); ++position) {
       const auto d = Left ? position : Output::rank() - 1 - position;
       shape[d]     = std::min(remaining, position == 0 ? inner_limit : std::size_t{16});
@@ -294,29 +351,11 @@ IAI_ALWAYS_INLINE auto bind_stencil_inputs(
   };
 }
 
-template <class Binding, class Updater>
-struct projected_stencil_updater;
-template <class>
-inline constexpr bool is_projected_stencil_updater = false;
-template <class Binding, class Updater>
-inline constexpr bool is_projected_stencil_updater<projected_stencil_updater<Binding, Updater>> = true;
-
-template <class Value, class Updater, class Read>
-IAI_ALWAYS_INLINE auto stencil_initial(Updater& updater, Read read) -> Value {
-  if constexpr (is_projected_stencil_updater<std::remove_cvref_t<Updater>>) {
-    return updater.initialize(read);
-  } else {
-    return Value{};
-  }
-}
-
-// Shared initialization and commit for raw/projected output roles. The
-// destination stays unrestricted: callbacks may capture their own output.
-template <class Value, class Updater, class Destination, class Neighbors>
+// Keep access and conversion in the assignment expression for proxy references
+// and callable results whose lifetime is tied to the neighbor array.
+template <class Updater, class Destination, class Neighbors>
 IAI_ALWAYS_INLINE void stencil_apply(Updater& updater, Destination destination, Neighbors neighbors) {
-  auto result = stencil_initial<Value>(updater, destination);
-  std::invoke(updater, result, neighbors());
-  destination() = std::move(result);
+  destination() = std::invoke(updater, neighbors());
 }
 
 template <class Output, class Input, class Updater, std::size_t Count, std::size_t... P>
@@ -328,7 +367,7 @@ IAI_ALWAYS_INLINE void stencil_update(
   Updater& updater,
   std::index_sequence<P...>
 ) {
-  stencil_apply<typename Output::value_type>(
+  stencil_apply(
     updater,
     [&]() IAI_ALWAYS_INLINE_ATTR -> decltype(auto) { return output.at(output_offset); },
     [&] IAI_ALWAYS_INLINE_ATTR -> auto {
@@ -418,29 +457,81 @@ IAI_ALWAYS_INLINE void stencil_affine_loop(
   }
 }
 
+template <class Output, class Input>
+inline constexpr bool stencil_ordinary_access
+  = stencil_experiment_policy<Output::rank()>::ordinary_access
+    && std::is_arithmetic_v<typename Output::value_type> && std::is_arithmetic_v<typename Input::value_type>
+    && !std::is_volatile_v<typename Output::element_type> && !std::is_volatile_v<typename Input::element_type>
+    && std::same_as<typename Output::accessor_type, std::default_accessor<typename Output::element_type>>
+    && std::same_as<typename Input::accessor_type, std::default_accessor<typename Input::element_type>>;
+
+template <class Output, class Input>
+inline constexpr bool stencil_select_affine_inner
+  = std::same_as<typename Output::layout_type, std::layout_stride> && !any_recognized_layout_tiled_mdspan<Input>
+    && stencil_ordinary_access<Output, Input>;
+
+template <class Output, class Input>
+inline constexpr bool stencil_ordinary_affine
+  = stencil_ordinary_access<Output, Input> && !any_recognized_layout_tiled_mdspan<Output>
+    && !any_recognized_layout_tiled_mdspan<Input>;
+
+// Keep the disjoint handles on the actual kernel boundary. Tap origins and
+// strides are offsets from these handles, even for cropped or padded views.
+template <bool Left, class Output, class Input, std::size_t Count, class Updater>
+IAI_NOINLINE void stencil_restricted_affine_block(
+  typename Output::element_type* IAI_RESTRICT destination,
+  typename Input::element_type* IAI_RESTRICT source,
+  stencil_affine_access<Output> output,
+  stencil_affine_access<Input, Count> inputs,
+  const std::array<std::size_t, Output::rank()>& extents,
+  Updater& updater
+) {
+  constexpr auto inner  = Left ? 0 : Output::rank() - 1;
+  output.handle         = destination;
+  inputs.handle         = source;
+  output.strides[inner] = 1;
+  inputs.strides[inner] = 1;
+  // Let the compiler vectorize the restricted loop when the updater permits it.
+  stencil_affine_loop<Left, false>(output, inputs, extents, updater);
+}
+
 template <bool Left, class Output, class Input, class Points, class Updater>
 IAI_ALWAYS_INLINE void execute_stencil_region(
   const Output& output,
   const Input& input,
   const Points& points,
   const stencil_box<Points::rank>& box,
-  Updater& updater
+  Updater& updater,
+  std::size_t inner = Left ? 0 : Points::rank - 1
 ) {
-  const auto bound_output = bind_stencil_origin(output, box.begin);
-  const auto bound_inputs = bind_stencil_inputs(input, points, box.begin, std::make_index_sequence<Points::size>{});
+  auto bound_output = bind_stencil_origin(output, box.begin);
+  auto bound_inputs = bind_stencil_inputs(input, points, box.begin, std::make_index_sequence<Points::size>{});
   std::array<std::size_t, Points::rank> extents{};
   for (std::size_t d = 0; d < Points::rank; ++d) {
     extents[d] = box.end[d] - box.begin[d];
   }
-  constexpr bool simd_safe
-    = stencil_experiment_policy<Output::rank()>::ordinary_access
-      && std::is_arithmetic_v<typename Output::value_type> && std::is_arithmetic_v<typename Input::value_type>
-      && std::same_as<typename Output::accessor_type, std::default_accessor<typename Output::element_type>>
-      && std::same_as<typename Input::accessor_type, std::default_accessor<typename Input::element_type>>;
-  if constexpr (simd_safe) {
-    constexpr std::size_t inner = Left ? 0 : Points::rank - 1;
-    if (bound_output.strides[inner] == 1 && bound_inputs.strides[inner] == 1) {
-      stencil_affine_loop<Left, true>(bound_output, bound_inputs, extents, updater);
+  if constexpr (stencil_ordinary_access<Output, Input>) {
+    constexpr auto default_inner = Left ? 0 : Points::rank - 1;
+    const auto axis              = stencil_select_affine_inner<Output, Input> ? inner : default_inner;
+    if (bound_output.strides[axis] == 1 && bound_inputs.strides[axis] == 1) {
+      if constexpr (stencil_select_affine_inner<Output, Input>) {
+        // Tap origins keep their logical coordinates and descriptor order.
+        std::swap(extents[default_inner], extents[axis]);
+        std::swap(bound_output.strides[default_inner], bound_output.strides[axis]);
+        std::swap(bound_inputs.strides[default_inner], bound_inputs.strides[axis]);
+      }
+      if constexpr (stencil_ordinary_affine<Output, Input>) {
+        stencil_restricted_affine_block<Left>(
+          output.data_handle(),
+          input.data_handle(),
+          bound_output,
+          bound_inputs,
+          extents,
+          updater
+        );
+      } else {
+        stencil_affine_loop<Left, true>(bound_output, bound_inputs, extents, updater);
+      }
       return;
     }
   }
@@ -539,7 +630,9 @@ auto stencil_execution_shape(
   const Input&,
   const Points& points,
   const stencil_box<Points::rank>& interior,
-  std::size_t workers
+  std::size_t workers,
+  std::size_t selected_inner = Left ? 0 : Points::rank - 1,
+  bool within_worker         = false
 ) {
   if constexpr (stencil_experiment_shape<Points::rank>) {
     return stencil_experiment_policy<Points::rank>::work_shape;
@@ -548,9 +641,16 @@ auto stencil_execution_shape(
   constexpr bool native = recognized_layout_tiled_mdspan<Output> || recognized_layout_tiled_mdspan<Input>;
   constexpr bool work_left
     = std::same_as<typename Output::layout_type, std::layout_stride> ? Left : stencil_outer_left<Output>();
-  constexpr std::size_t budget = native ? 1024 * 1024 : 256 * 1024;
+  const auto budget            = stencil_host_cache_budget(workers);
+  const auto minimum_work      = within_worker ? std::size_t{1} : workers;
   const auto halo              = stencil_halo_shape(points);
+  constexpr auto default_inner = Left ? 0 : Points::rank - 1;
+  const auto inner             = stencil_select_affine_inner<Output, Input> ? selected_inner : default_inner;
+  const auto axis              = [&](std::size_t d) -> std::size_t {
+    return d == default_inner ? inner : (d == inner ? default_inner : d);
+  };
   if constexpr (!native) {
+    std::swap(shape[default_inner], shape[inner]);
     for (std::size_t d = 0; d < Points::rank; ++d) {
       shape[d] = std::min(shape[d], interior.end[d] - interior.begin[d]);
     }
@@ -559,7 +659,7 @@ auto stencil_execution_shape(
   // extent. Contiguous output rows stay whole whenever other axes suffice.
   const auto shrink = [&](auto& candidate) -> auto {
     for (std::size_t position = 0; position < Points::rank; ++position) {
-      const auto d = Left ? Points::rank - 1 - position : position;
+      const auto d = axis(Left ? Points::rank - 1 - position : position);
       if (candidate[d] > 1) {
         const auto half = candidate[d] / 2;
         candidate[d]    = candidate[d] % half == 0 ? half : 1;
@@ -569,27 +669,39 @@ auto stencil_execution_shape(
     return false;
   };
   while (stencil_partition_bytes<Output, Input>(shape, halo) > budget && shrink(shape)) {}
-  while (stencil_work_count<native>(shape, interior) < workers && shrink(shape)) {}
+  while (stencil_work_count<native>(shape, interior) < minimum_work && shrink(shape)) {}
   if constexpr (!native && Points::rank > 1) {
+    // A dense stencil needs the neighboring planes as well as the current
+    // row. Let balanced blocks compete on volume when even one plane's live
+    // footprint needs more cache than this worker has available.
+    bool prefer_rows = within_worker;
+    if (within_worker && !halo.axial) {
+      std::array<std::size_t, Points::rank> plane{};
+      for (std::size_t d = 0; d < Points::rank; ++d) {
+        plane[d] = interior.end[d] - interior.begin[d];
+      }
+      plane[axis(Left ? Points::rank - 1 : 0)] = 1;
+      prefer_rows                              = stencil_partition_bytes<Output, Input>(plane, halo) <= budget;
+    }
     // Retain the streaming candidate, then grow four bounded aspect ratios.
     // Footprint per useful output chooses the next axis; final selection first
     // maximizes useful volume, then contiguous length, then minimizes bytes.
-    constexpr auto inner = Left ? 0 : Points::rank - 1;
-    const auto volume    = [](const auto& candidate) -> auto {
+    const auto volume = [](const auto& candidate) -> auto {
       std::size_t result = 1;
       for (const auto extent : candidate) {
         result = stencil_saturated_multiply(result, extent);
       }
       return result;
     };
-    auto best_volume = volume(shape);
-    auto best_bytes  = stencil_partition_bytes<Output, Input>(shape, halo);
-    for (const std::size_t run : {std::size_t{8}, std::size_t{32}, std::size_t{128}, std::size_t{1024}}) {
+    auto best_volume       = volume(shape);
+    auto best_bytes        = stencil_partition_bytes<Output, Input>(shape, halo);
+    const auto longest_run = within_worker ? interior.end[inner] - interior.begin[inner] : std::size_t{1024};
+    for (const std::size_t run : {std::size_t{8}, std::size_t{32}, std::size_t{128}, longest_run}) {
       std::array<std::size_t, Points::rank> candidate;
       candidate.fill(1);
       candidate[inner] = std::min(run, interior.end[inner] - interior.begin[inner]);
       if (stencil_partition_bytes<Output, Input>(candidate, halo) > budget
-          || stencil_work_count<native>(candidate, interior) < workers) {
+          || stencil_work_count<native>(candidate, interior) < minimum_work) {
         continue;
       }
       // Each successful step doubles one extent, so this bound is independent
@@ -600,7 +712,7 @@ auto stencil_execution_shape(
         auto next_bytes  = stencil_partition_bytes<Output, Input>(candidate, halo);
         bool grew        = false;
         for (std::size_t position = 0; position < Points::rank; ++position) {
-          const auto d     = Left ? position : Points::rank - 1 - position;
+          const auto d     = axis(Left ? position : Points::rank - 1 - position);
           auto trial       = candidate;
           const auto limit = std::min(interior.end[d] - interior.begin[d], d == inner ? run : std::size_t{64});
           if (trial[d] >= limit) {
@@ -608,7 +720,7 @@ auto stencil_execution_shape(
           }
           trial[d]         = std::min(limit, trial[d] * 2);
           const auto bytes = stencil_partition_bytes<Output, Input>(trial, halo);
-          if (bytes > budget || stencil_work_count<native>(trial, interior) < workers) {
+          if (bytes > budget || stencil_work_count<native>(trial, interior) < minimum_work) {
             continue;
           }
           const auto useful = volume(trial);
@@ -626,10 +738,15 @@ auto stencil_execution_shape(
         }
         candidate = next;
       }
-      const auto useful = volume(candidate);
-      const auto bytes  = stencil_partition_bytes<Output, Input>(candidate, halo);
-      if (useful > best_volume
-          || (useful == best_volume && (candidate[inner] > shape[inner] || (candidate[inner] == shape[inner] && bytes < best_bytes)))) {
+      const auto useful      = volume(candidate);
+      const auto bytes       = stencil_partition_bytes<Output, Input>(candidate, halo);
+      const auto wider       = candidate[inner] > shape[inner];
+      const auto equal_width = candidate[inner] == shape[inner];
+      const auto better_footprint
+        = useful > best_volume || (useful == best_volume && (wider || (equal_width && bytes < best_bytes)));
+      // Worker ownership is already fixed. Favor a longer vectorizable run
+      // before useful volume so each row is restarted as rarely as possible.
+      if (prefer_rows && !equal_width ? wider : better_footprint) {
         shape       = candidate;
         best_volume = useful;
         best_bytes  = bytes;
@@ -664,6 +781,27 @@ consteval auto stencil_work_left() -> bool {
            : order == 1;
 }
 
+template <class Output, class Input, std::size_t Rank>
+auto stencil_affine_inner_axis(
+  const Output& output,
+  const Input& input,
+  const stencil_box<Rank>& interior,
+  std::size_t preferred
+) -> std::size_t {
+  const auto contiguous = [&](std::size_t axis) -> bool {
+    return output.mapping().stride(axis) == 1 && input.mapping().stride(axis) == 1
+           && interior.end[axis] - interior.begin[axis] > 1;
+  };
+  if (!contiguous(preferred)) {
+    for (std::size_t axis = 0; axis < Rank; ++axis) {
+      if (contiguous(axis)) {
+        return axis;
+      }
+    }
+  }
+  return preferred;
+}
+
 // Inspect outside timing. These are planner bounds, not measured cache traffic
 // or residency. Empty interiors produce no work and never enter grid decoding.
 template <std::size_t Rank>
@@ -671,6 +809,7 @@ struct stencil_work_plan {
   std::array<std::size_t, Rank> shape{}, first{}, counts{}, origin{};
   std::size_t work_count      = 0;
   std::size_t footprint_bytes = 0;
+  std::size_t inner           = 0;
   bool zero_aligned           = false;
   bool left                   = false;
 };
@@ -703,12 +842,16 @@ auto inspect_stencil_work_plan(
   stencil_work_plan<Points::rank> result;
   result.zero_aligned = aligned;
   result.left         = stencil_work_left<Left, Output>();
+  result.inner        = Left ? 0 : Points::rank - 1;
   for (std::size_t d = 0; d < Points::rank; ++d) {
     if (interior.begin[d] >= interior.end[d]) {
       return result;
     }
   }
-  result.shape = stencil_execution_shape<Left>(output, input, points, interior, workers);
+  if constexpr (experiment::inner_left < 0 && stencil_select_affine_inner<Output, Input>) {
+    result.inner = stencil_affine_inner_axis(output, input, interior, result.inner);
+  }
+  result.shape = stencil_execution_shape<Left>(output, input, points, interior, workers, result.inner);
   if constexpr (ModelFootprint) {
     result.footprint_bytes = stencil_partition_bytes<Output, Input>(result.shape, stencil_halo_shape(points));
   }
@@ -1076,7 +1219,7 @@ IAI_ALWAYS_INLINE void stencil_packet_loop(
     // raw row leaf supplies the non-aliasing scope needed to combine outputs.
     [&]<std::size_t... Lane>(std::index_sequence<Lane...>) -> auto {
       auto lane = [&]<std::size_t L>() -> auto {
-        stencil_apply<typename Output::value_type>(
+        stencil_apply(
           updater,
           [&]() -> decltype(auto) { return output.at(output_base + Begin + L); },
           [&] -> auto {
@@ -1096,7 +1239,7 @@ IAI_ALWAYS_INLINE void stencil_packet_loop(
 #endif
     for (std::size_t lane = 0; lane < Width; ++lane) {
       const auto coordinate = Begin + lane;
-      stencil_apply<typename Output::value_type>(
+      stencil_apply(
         updater,
         [&]() -> decltype(auto) { return output.at(output_base + coordinate); },
         [&] -> auto {
@@ -1492,7 +1635,7 @@ consteval auto stencil_raw_packet_rows() -> bool {
 // The extra boundary is per physical piece, never per output or packet.
 template <bool Left, class Output, class Input, class Points, class Cuts, class Updater>
 IAI_NOINLINE void stencil_native_packet_rows(
-  typename Output::element_type* destination,
+  typename Output::element_type* IAI_RESTRICT destination,
   typename Input::element_type* IAI_RESTRICT source,
   const Output& output,
   const Input& input,
@@ -1637,6 +1780,78 @@ struct stencil_operation {
   Updater& updater;     // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members)
 };
 
+template <bool Left, std::size_t Rank>
+constexpr auto stencil_affine_axis(std::size_t position, std::size_t inner) noexcept -> std::size_t {
+  constexpr auto default_inner = Left ? 0 : Rank - 1;
+  const auto axis              = Left ? Rank - 1 - position : position;
+  return axis == default_inner ? inner : (axis == inner ? default_inner : axis);
+}
+
+template <bool Left, std::size_t Depth = 0, std::size_t Rank, class Visit>
+IAI_ALWAYS_INLINE void stencil_visit_affine_blocks(
+  const stencil_box<Rank>& slab,
+  const std::array<std::size_t, Rank>& shape,
+  std::size_t inner,
+  stencil_box<Rank>& block,
+  const Visit& visit
+) {
+  const auto d   = stencil_affine_axis<Left, Rank>(Depth, inner);
+  const auto end = slab.end[d];
+  for (auto begin = slab.begin[d]; begin < end;) {
+    const auto next = begin + std::min(shape[d], end - begin);
+    block.begin[d]  = begin;
+    block.end[d]    = next;
+    if constexpr (Depth + 1 == Rank) {
+      visit(block);
+    } else {
+      stencil_visit_affine_blocks<Left, Depth + 1>(slab, shape, inner, block, visit);
+    }
+    begin = next;
+  }
+}
+
+template <bool Left, class Output, class Input, class Points, class Updater>
+void execute_stencil_affine_host(
+  const stencil_operation<Output, Input, Points, Updater>& operation,
+  const stencil_box<Points::rank>& interior,
+  std::size_t workers,
+  std::size_t inner
+) {
+  constexpr auto rank                          = Points::rank;
+  const auto& [output, input, points, updater] = operation;
+  std::array<std::size_t, rank> counts{};
+  auto largest_slab      = interior;
+  std::size_t slab_count = 1;
+
+  // Split slow axes first. Divide each axis evenly so a short edge slab
+  // cannot leave one worker with substantially less work than its peers.
+  for (std::size_t position = 0; position < rank; ++position) {
+    const auto d      = stencil_affine_axis<Left, rank>(position, inner);
+    const auto extent = interior.end[d] - interior.begin[d];
+    counts[d]         = std::min(extent, (workers - 1) / slab_count + 1);
+    slab_count *= counts[d];
+    largest_slab.end[d] = interior.begin[d] + (extent - 1) / counts[d] + 1;
+  }
+  const auto shape = stencil_execution_shape<Left>(output, input, points, largest_slab, workers, inner, true);
+  stencil_distribute(slab_count, [&](std::size_t item) -> void {
+    stencil_box<rank> slab;
+    for (std::size_t position = rank; position != 0; --position) {
+      const auto d    = stencil_affine_axis<Left, rank>(position - 1, inner);
+      const auto part = item % counts[d];
+      item /= counts[d];
+      const auto extent = interior.end[d] - interior.begin[d];
+      const auto base   = extent / counts[d];
+      const auto extra  = extent % counts[d];
+      slab.begin[d]     = interior.begin[d] + part * base + std::min(part, extra);
+      slab.end[d]       = slab.begin[d] + base + (part < extra);
+    }
+    stencil_box<rank> block;
+    stencil_visit_affine_blocks<Left>(slab, shape, inner, block, [&](const auto& region) -> void {
+      execute_stencil_region<Left>(output, input, points, region, updater, inner);
+    });
+  });
+}
+
 template <
   class Input,
   class Points,
@@ -1714,7 +1929,7 @@ void execute_stencil_host(const stencil_prepared_host<Left, Output, Input, Point
   auto block               = [&](std::size_t work) -> auto {
     const auto work_box = stencil_work_box<work_left>(work_plan, interior, work);
     if constexpr (!native) {
-      execute_stencil_region<Left>(output, input, points, work_box, updater);
+      execute_stencil_region<Left>(output, input, points, work_box, updater, work_plan.inner);
     } else {
       constexpr auto shape = stencil_block_shape<Output, Input, Left>();
       std::array<std::size_t, Points::rank> tile_first{}, tile_counts{};
@@ -1797,7 +2012,7 @@ void stencil_reference_loop(
         };
         return std::array<typename Input::value_type, Points::size>{read(P)...};
       }(std::make_index_sequence<Points::size>{});
-      stencil_apply<typename Output::value_type>(
+      stencil_apply(
         updater,
         [&]() -> decltype(auto) {
           return output.accessor().access(
@@ -2135,6 +2350,21 @@ void dispatch_tiled_strided_stencil(
   }
 }
 
+template <class Value, class InputValue, class Updater>
+void execute_stencil_dense_center(
+  Value* IAI_RESTRICT destination,
+  const InputValue* IAI_RESTRICT source,
+  std::size_t count,
+  Updater& updater
+) {
+#if defined(_OPENMP)
+#pragma omp parallel for simd schedule(static)
+#endif
+  for (std::size_t i = 0; i < count; ++i) {
+    destination[i] = std::invoke(updater, std::array<InputValue, 1>{source[i]});
+  }
+}
+
 template <bool Reference = false, class Output, class Input, class Points, class Updater>
 void dispatch_stencil(const Output& output, const Input& input, const Points& points, Updater& updater) {
   if constexpr (recognized_layout_tiled_strided_mdspan<Output>) {
@@ -2156,6 +2386,13 @@ void dispatch_stencil(const Output& output, const Input& input, const Points& po
     }
   }
   stencil_assert_no_overlap(output, input);
+  if constexpr (!Reference && Points::size == 1 && stencil_ordinary_access<Output, Input>) {
+    if (points[0] == std::array<std::ptrdiff_t, Points::rank>{} && output.is_unique() && output.is_exhaustive()
+        && same_view_mapping(output, input)) {
+      execute_stencil_dense_center(output.data_handle(), input.data_handle(), output.size(), updater);
+      return;
+    }
+  }
   auto operation = stencil_operation{output, input, points, updater};
   if constexpr (recognized_layout_tiled_strided_mdspan<Output> || recognized_layout_tiled_strided_mdspan<Input>) {
     if constexpr (Reference) {
@@ -2182,6 +2419,18 @@ void dispatch_stencil(const Output& output, const Input& input, const Points& po
 #if defined(_OPENMP)
     workers = static_cast<std::size_t>(omp_get_max_threads());
 #endif
+    if constexpr (stencil_ordinary_affine<Output, Input> && !stencil_experiment_shape<Points::rank>
+                  && stencil_experiment_policy<Points::rank>::work_left < 0) {
+      auto inner = Left ? std::size_t{0} : Points::rank - 1;
+      if constexpr (stencil_experiment_policy<Points::rank>::inner_left < 0
+                    && stencil_select_affine_inner<Output, Input>) {
+        inner = stencil_affine_inner_axis(output, input, interior, inner);
+      }
+      if (stencil_strides(output)[inner] == 1 && stencil_strides(input)[inner] == 1) {
+        execute_stencil_affine_host<Left>(operation, interior, workers, inner);
+        return;
+      }
+    }
     const auto prepared = prepare_stencil_host<Left>(operation, interior, workers);
     execute_stencil_host(prepared);
   };
@@ -2191,8 +2440,6 @@ void dispatch_stencil(const Output& output, const Input& input, const Points& po
   } else if constexpr (stencil_experiment_policy<Points::rank>::inner_left >= 0) {
     host.template operator()<stencil_experiment_policy<Points::rank>::inner_left == 1>();
   } else if constexpr (std::same_as<typename Output::layout_type, std::layout_stride>) {
-    // Runtime unit-stride guards authorize SIMD; arbitrary strides retain the
-    // general affine path. First-axis contiguous views get left-major loops.
     if (output.mapping().stride(0) == 1) {
       host.template operator()<true>();
     } else {

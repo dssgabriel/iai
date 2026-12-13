@@ -347,29 +347,21 @@ auto runtime_neighborhood(size_t spacing, std::index_sequence<Points...>) {
   return iai::neighborhood<I, J, K>(make_step(Points)...);
 }
 
-template <size_t Radius, StencilKind Kind, bool Projected = false, class Input, class Output>
+template <size_t Radius, StencilKind Kind, class Input, class Output>
 auto iai_stencil(Input input, Output output, size_t spacing) -> void {
-  const auto updater = [](auto& result, const auto& points) -> void {
-    result = evaluate<Radius, Kind>(
+  const auto updater = [](const auto& points) -> Type {
+    return evaluate<Radius, Kind>(
       [&]<size_t Point>() -> Type { return points[Point]; },
       std::make_index_sequence<point_count<Radius, Kind> - 1>{}
     );
   };
   if (spacing == 1) {
     constexpr auto points = static_neighborhood<Radius, Kind>(std::make_index_sequence<point_count<Radius, Kind>>{});
-    if constexpr (Projected) {
-      iai::stencil(iai::out<I, J, K>(output, Type{}), iai::in<I, J, K>(input), points, updater);
-    } else {
-      iai::stencil<I, J, K>(output, input, points, updater);
-    }
+    iai::stencil(iai::out<I, J, K>(output), iai::in<I, J, K>(input), points, updater);
   } else {
     const auto points
       = runtime_neighborhood<Radius, Kind>(spacing, std::make_index_sequence<point_count<Radius, Kind>>{});
-    if constexpr (Projected) {
-      iai::stencil(iai::out<I, J, K>(output, Type{}), iai::in<I, J, K>(input), points, updater);
-    } else {
-      iai::stencil<I, J, K>(output, input, points, updater);
-    }
+    iai::stencil(iai::out<I, J, K>(output), iai::in<I, J, K>(input), points, updater);
   }
 }
 
@@ -655,7 +647,7 @@ auto run_bench(const Config& cfg) -> int {
   run_case("IAI-RTR-L1", output_l1, [&]() -> void { iai_stencil<Radius, Kind>(input_l1, output_l1, cfg.d_); });
   run_case("IAI-RTR-L2", output_l2, [&]() -> void { iai_stencil<Radius, Kind>(input_l2, output_l2, cfg.d_); });
   run_case("IAI-RTL-2X4X1", output_fold, [&]() -> void {
-    iai_stencil<Radius, Kind, true>(input_fold, output_fold, cfg.d_);
+    iai_stencil<Radius, Kind>(input_fold, output_fold, cfg.d_);
   });
 #if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
   run_case("IAI-SUBA-RTR-L2", sub_l2_out, [&]() -> void { iai_stencil<Radius, Kind>(sub_l2_in, sub_l2_out, cfg.d_); });

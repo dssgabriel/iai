@@ -9,6 +9,8 @@
 #endif
 #include <gtest/gtest.h>
 #include <iai/stencil.hpp>
+#include <limits>
+#include <string>
 #include <vector>
 
 // Deliberately ragged relative to both the admitted interior and physical tiles.
@@ -34,6 +36,34 @@ using extents         = std::dextents<std::size_t, 2>;
 constexpr auto points = iai::neighborhood<0, 1>(
   iai::offsets<iai::offset<-2, 1>, iai::offset<0, 0>, iai::offset<0, 0>, iai::offset<1, -3>>
 );
+
+TEST(iai_stencil_plan, parses_cache_budget_sizes) {
+  using iai::detail::parse_stencil_cache_budget;
+  EXPECT_EQ(parse_stencil_cache_budget("16384"), 16384);
+  EXPECT_EQ(parse_stencil_cache_budget("16384B"), 16384);
+  EXPECT_EQ(parse_stencil_cache_budget("16KiB"), 16 * 1024);
+  EXPECT_EQ(parse_stencil_cache_budget("1MiB"), 1024 * 1024);
+  EXPECT_EQ(parse_stencil_cache_budget("1GiB"), 1024 * 1024 * 1024);
+  for (const auto* invalid : {"", "0", "0KiB", "-1", "1.5MiB", "1MB", " 16KiB", "1KiB "}) {
+    EXPECT_EQ(parse_stencil_cache_budget(invalid), 0) << invalid;
+  }
+  const auto max      = std::numeric_limits<std::size_t>::max();
+  const auto max_text = std::to_string(max);
+  EXPECT_EQ(parse_stencil_cache_budget(max_text), max);
+  EXPECT_EQ(parse_stencil_cache_budget(max_text + "0"), 0);
+  EXPECT_EQ(parse_stencil_cache_budget(max_text + "KiB"), 0);
+}
+
+TEST(iai_stencil_plan, combines_private_and_shared_cache_budgets_per_worker) {
+  using iai::detail::stencil_cache_budgets;
+  constexpr std::size_t fallback = 256UL * 1024UL;
+  EXPECT_EQ((stencil_cache_budgets{}.per_worker(4, fallback)), fallback);
+  EXPECT_EQ((stencil_cache_budgets{16384, 0}.per_worker(4, fallback)), 16384);
+  EXPECT_EQ((stencil_cache_budgets{0, 65536}.per_worker(2, fallback)), 32768);
+  EXPECT_EQ((stencil_cache_budgets{16384, 65536}.per_worker(2, fallback)), 16384);
+  EXPECT_EQ((stencil_cache_budgets{16384, 65536}.per_worker(8, fallback)), 8192);
+  EXPECT_EQ((stencil_cache_budgets{0, 1}.per_worker(8, fallback)), 1);
+}
 
 struct counting_accessor {
   using offset_policy    = std::default_accessor<int>;
@@ -78,10 +108,12 @@ void check_matched_grid(const Points& description) {
   EXPECT_EQ(plan.work_count, 16);
   EXPECT_TRUE(plan.zero_aligned);
   EXPECT_TRUE(plan.left);
-  iai::stencil<0, 1>(output, input, description, [](int& result, auto values) -> auto {
+  iai::stencil(iai::out<0, 1>(output), iai::in<0, 1>(input), description, [](auto values) -> int {
+    int result = 0;
     for (std::size_t p = 0; p < values.size(); ++p) {
       result += values[p] * values[p] + static_cast<int>(p) * values[p];
     }
+    return result;
   });
   std::vector<unsigned> expected_calls(output_storage.size());
   for (std::size_t i = 0; i < m; ++i) {
@@ -197,14 +229,14 @@ TEST(iai_stencil_plan, boundary_continuous_axes_eliminate_stencil_cuts) {
         in[i, j] = static_cast<double>(i * 100 + j + 1);
       }
     }
-    const auto update = [](double& dst, auto neighbors) -> void {
+    const auto update = [](auto neighbors) -> double {
       double acc = 0.0;
       for (std::size_t k = 0; k < neighbors.size(); ++k) {
         acc += static_cast<double>(k + 1) * neighbors[k];
       }
-      dst = acc;
+      return acc;
     };
-    iai::stencil<0, 1>(out, in, star_2d, update);
+    iai::stencil(iai::out<0, 1>(out), iai::in<0, 1>(in), star_2d, update);
     for (std::size_t i = 0; i < rows; ++i) {
       for (std::size_t j = 0; j < cols; ++j) {
         if (i == 0 || i + 1 == rows || j == 0 || j + 1 == cols) {
@@ -236,8 +268,8 @@ TEST(iai_stencil_plan, boundary_continuous_axes_eliminate_stencil_cuts) {
         }
       }
     }
-    iai::stencil<0, 1, 2>(out, in, star_3d, [](double& dst, auto n) -> void {
-      dst = n[0] + 2.0 * n[1] + 3.0 * n[2] + 4.0 * n[3] + 5.0 * n[4] + 6.0 * n[5] + 7.0 * n[6];
+    iai::stencil(iai::out<0, 1, 2>(out), iai::in<0, 1, 2>(in), star_3d, [](auto n) -> double {
+      return n[0] + 2.0 * n[1] + 3.0 * n[2] + 4.0 * n[3] + 5.0 * n[4] + 6.0 * n[5] + 7.0 * n[6];
     });
     for (std::size_t i = 0; i < 6; ++i) {
       for (std::size_t j = 0; j < 12; ++j) {
@@ -293,11 +325,12 @@ void check_macroblock_geometry() {
       }
     }
     std::ranges::fill(b, -77.0);
-    auto updater = [](double& value, auto neighbors) -> auto {
-      value += 1;
+    auto updater = [](auto neighbors) -> double {
+      double value = 1.0;
       for (auto x : neighbors) {
         value += x;
       }
+      return value;
     };
     ASSERT_TRUE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(points)>(input)));
     iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, points, updater}, plan);

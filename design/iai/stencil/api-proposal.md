@@ -131,8 +131,8 @@ single-step `stencil` remains allocation-free.
 - Only the returned current field is a complete resulting time level. Do not
   promise that the alternate global field contains the previous logical step.
   Unused scratch/intermediate storage has no public field-value guarantee.
-- The existing two-argument updater remains valid. Also allow an updater with
-  a third `iai::step_context` argument whose `step` is the absolute zero-based
+- The existing `updater(neighbors)` form remains valid. Also allow an updater
+  with a second `iai::step_context` argument whose `step` is the absolute zero-based
   step being evaluated. Immutable context is identical for redundant evaluations
   of the same logical update.
 - Updates must be deterministic functions of declared neighbor values, logical

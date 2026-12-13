@@ -79,8 +79,8 @@ void check_block_execution() {
   };
   // Explicitly assert the backend accepts a clipped first/last physical tile.
   const iai::detail::stencil_box<3> box{{1, 1, 0}, {11, 14, 11}};
-  auto raw = [&](T& value, auto values) -> auto {
-    value += nonlinear(values);
+  auto raw = [&](auto values) -> T {
+    return nonlinear(values);
   };
   ASSERT_TRUE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(taps)>(input)));
   const auto prepared = iai::detail::inspect_stencil_microtile_work_plan(output, input, taps, box, 1);
@@ -88,7 +88,7 @@ void check_block_execution() {
     EXPECT_EQ(value, T{-77});
   }
   iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, taps, raw}, prepared);
-  auto check = [&](int phase) -> auto {
+  auto check = [&](T bias) -> auto {
     for (std::size_t i = 0; i < 12; ++i) {
       for (std::size_t j = 0; j < 16; ++j) {
         for (std::size_t k = 0; k < 12; ++k) {
@@ -96,13 +96,7 @@ void check_block_execution() {
           if (i >= 1 && i < 11 && j >= 1 && j < 14 && k < 11) {
             std::array<T, 4>
               values{input[i, j, k], input[i - 1, j + 2, k], input[i + 1, j - 1, k + 1], input[i - 1, j + 2, k]};
-            expected = nonlinear(values);
-            if (phase >= 1) {
-              expected += T{7};
-            }
-            if (phase == 2) {
-              expected += expected + values[0];
-            }
+            expected = bias + nonlinear(values);
           }
           // Native vector contraction can round the nonlinear expression
           // differently from the scalar oracle.
@@ -115,16 +109,11 @@ void check_block_execution() {
       }
     }
   };
-  check(0);
-  iai::stencil<taps>(iai::out<0, 1, 2>(output, T{7}), iai::in<0, 1, 2>(input), raw);
-  check(1);
-  // Each callback reads its previous same-coordinate destination via a capture.
-  iai::stencil<taps>(iai::inout<0, 1, 2>(output), iai::in<0, 1, 2>(input), [output](T& value, auto values) -> auto {
-    auto encoded = static_cast<std::size_t>(values[0]);
-    auto i = encoded / 10000, j = (encoded % 10000) / 100, k = encoded % 100;
-    value += output[i, j, k] + values[0];
+  check(T{0});
+  iai::stencil<taps>(iai::out<0, 1, 2>(output), iai::in<0, 1, 2>(input), [&](auto values) -> T {
+    return T{7} + nonlinear(values);
   });
-  check(2);
+  check(T{7});
 }
 TEST(StencilMicrotile, BlockOrdersCallbacksAndClippedLanes) {
   check_block_execution<layout_tiled::layout_ltl<2, 4, 2>, double>();
@@ -425,8 +414,8 @@ void check_rank_two_rolling() {
     }
   }
   const iai::detail::stencil_box<2> box{{5, 5}, {27, 29}};
-  auto update = [](U& value, auto values) -> auto {
-    value += values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4];
+  auto update = [](auto values) -> U {
+    return static_cast<U>(values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4]);
   };
   const auto work = iai::detail::inspect_stencil_microtile_work_plan(output, input, p, box, 1);
   iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, p, update}, work);
@@ -436,23 +425,6 @@ void check_rank_two_rolling() {
       if (i >= 5 && i < 27 && j >= 5 && j < 29) {
         expected
           = input[i, j] - input[i - 5, j] + input[i + 3, j] * input[i + 3, j] - input[i, j - 5] + 3 * input[i, j + 7];
-      }
-      EXPECT_EQ((output[i, j]), expected);
-    }
-  }
-  auto captured_update = [output](U& value, auto values) -> auto {
-    auto encoded = static_cast<std::size_t>(values[0]);
-    value += output[encoded / 100, encoded % 100]
-             + (values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4]);
-  };
-  iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, p, captured_update}, work);
-  for (std::size_t i = 0; i < 30; ++i) {
-    for (std::size_t j = 0; j < 36; ++j) {
-      double expected = -77;
-      if (i >= 5 && i < 27 && j >= 5 && j < 29) {
-        expected
-          = 2.0
-            * (input[i, j] - input[i - 5, j] + input[i + 3, j] * input[i + 3, j] - input[i, j - 5] + 3 * input[i, j + 7]);
       }
       EXPECT_EQ((output[i, j]), expected);
     }
@@ -493,8 +465,8 @@ TEST(StencilMicrotile, ShortSourceChunksAndMixedOutputWidths) {
   // Execute a zero-reuse span at allocation origin, including its short phase.
   static_assert(recipe.reused == 0);
   std::array<double, 9> destination{};
-  auto copy = [](double& value, auto values) -> auto {
-    value = values[0];
+  auto copy = [](auto values) -> double {
+    return values[0];
   };
   iai::detail::stencil_microtile_full_span_impl<short_view, short_view, decltype(zero)>(
     destination.data(),
@@ -526,8 +498,8 @@ void check_rank_one_execution() {
   static_assert(iai::detail::stencil_microtile_eligible<view, view, decltype(p)>());
   constexpr auto& recipe = iai::detail::static_stencil_fragment_plan<view, decltype(p), 0>;
   static_assert(recipe.valid && recipe.reused > 0);
-  auto update = [](double& value, auto values) -> auto {
-    value += values[0] + 2 * values[1] - values[2];
+  auto update = [](auto values) -> double {
+    return values[0] + 2 * values[1] - values[2];
   };
   for (auto box :
        {iai::detail::stencil_box<1>{{1}, {22}},
@@ -541,15 +513,27 @@ void check_rank_one_execution() {
       EXPECT_EQ(b[i], i >= box.begin[0] && i < box.end[0] ? a[i - 1] + 2 * a[i] - a[i + 2] : -77);
     }
   }
-  iai::stencil<p>(iai::out<0>(output, 7.0), iai::in<0>(input), update);
-  iai::stencil<p>(iai::inout<0>(output), iai::in<0>(input), [output](double& value, auto values) -> auto {
-    auto i = static_cast<std::size_t>(values[1]);
-    value += output[i] + values[0];
+  iai::stencil<p>(iai::out<0>(output), iai::in<0>(input), [](auto values) noexcept -> double {
+    return 2 * (7.0 + values[0] + 2 * values[1] - values[2]) + values[0];
   });
-  for (std::size_t i = 1; i < 22; ++i) {
-    EXPECT_EQ(b[i], 2 * (7 + a[i - 1] + 2 * a[i] - a[i + 2]) + a[i - 1]);
+  for (std::size_t i = 0; i < 24; ++i) {
+    const auto expected = i >= 1 && i < 22 ? 2 * (7 + a[i - 1] + 2 * a[i] - a[i + 2]) + a[i - 1] : -77;
+    EXPECT_EQ(b[i], expected);
   }
 }
+TEST(StencilMicrotile, AutomaticBlocksFitSmallCacheBudgets) {
+  using view = std::mdspan<double, std::dextents<std::size_t, 1>, layout_tiled::layout_rtl<2>>;
+  std::array<double, 512> source{}, destination{};
+  const view input(source.data(), source.size()), output(destination.data(), destination.size());
+  constexpr auto points = iai::neighborhood<0>(iai::offsets<iai::offset<-1>, iai::offset<0>, iai::offset<1>>);
+  const auto interior   = iai::detail::stencil_interior(output, input, points);
+  const auto small      = iai::detail::inspect_stencil_microtile_work_plan(output, input, points, interior, 1, 1024);
+  const auto tiny       = iai::detail::inspect_stencil_microtile_work_plan(output, input, points, interior, 1, 1);
+  EXPECT_LE(small.footprint_bytes, 1024);
+  EXPECT_GT(small.work_count, 1);
+  EXPECT_EQ(tiny.shape[0], 1);
+}
+
 TEST(StencilMicrotile, RankOneAutomaticAndThinInterior) {
   check_rank_one_execution<layout_tiled::layout_ltl<4>>();
   check_rank_one_execution<layout_tiled::layout_ltr<4>>();

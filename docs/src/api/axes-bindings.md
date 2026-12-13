@@ -39,7 +39,7 @@ template <std::size_t... Axes, class View>
 [[nodiscard]] constexpr auto out(View view)
   -> projected_output_view<View, detail::no_identity_t, Axes...>;
 
-// Initialized output with an explicit identity (for md_reduce and stencil)
+// Initialized output with an explicit identity (for md_reduce)
 template <std::size_t... Axes, class View, class Identity>
 [[nodiscard]] constexpr auto out(View view, Identity&& identity)
   -> projected_output_view<View, std::decay_t<Identity>, Axes...>;
@@ -56,9 +56,9 @@ template <std::size_t... Axes, class View, class Identity>
 **Returns**
 
 - 1-argument `out`: `projected_output_view<View, detail::no_identity_t, Axes...>` (`has_identity == false`).
-  Used by overwrite-only algorithms ([`iai::md_map`](md-map.md#iaimd_map) and [`iai::md_copy`](md-map.md#iaimd_copy), where each output element is assigned directly without requiring default construction) and by [`iai::stencil`](stencil.md) (which value-initializes each admitted output before invoking the updater).
+  Used by value-producing algorithms ([`iai::md_map`](md-map.md#iaimd_map), [`iai::md_copy`](md-map.md#iaimd_copy), and [`iai::stencil`](stencil.md)), where each output element is assigned directly without requiring default construction.
 - 2-argument `out`: `projected_output_view<View, std::decay_t<Identity>, Axes...>` (`has_identity == true`).
-  Stores the decayed identity by value and initializes each result from it in [`iai::md_reduce`](md-reduce.md) and [`iai::stencil`](stencil.md).
+  Stores the decayed identity by value and initializes each accumulator from it in [`iai::md_reduce`](md-reduce.md).
 
 ### `iai::inout`
 

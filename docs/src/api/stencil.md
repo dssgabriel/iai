@@ -5,14 +5,13 @@ Pass a built-in or custom neighborhood to `iai::stencil` to update the coordinat
 
 ## Interface
 
-### `iai::stencil` and `iai::md_stencil`
+### `iai::stencil`
 
 Include `<iai/stencil.hpp>` and link `iai::iai`.
-The two overload forms of `stencil` are also available as `md_stencil`.
 
 ```cpp
 namespace iai {
-template <std::size_t... Axes, class Output, class Input, class Points, class Updater>
+template <class Output, class Input, class Points, class Updater>
 void stencil(Output output, Input input, const Points& points, Updater&& updater);
 
 template <auto Points, class Output, class Input, class Updater>
@@ -22,31 +21,25 @@ void stencil(Output output, Input input, Updater&& updater);
 
 **Arguments**
 
-- `Axes...` is a pack of distinct `std::size_t` IDs covering `[0, rank)` in view dimension order.
-  Both operands and the neighborhood use the same order.
-  Supply the axes for raw views.
-  Projected operands can infer them from their bindings.
-- `output` and `input` are two `std::mdspan` views or two [operand bindings](axes-bindings.md), passed by value.
-  For bindings, use `iai::out` or `iai::inout` for the output and `iai::in` for the input.
-  The views must have equal logical extents.
-  The input element type may be const or differ from the output element type.
-  The output value type must be default constructible and assignable through its reference type.
+- `output` is the write-only [operand binding](axes-bindings.md) `iai::out<Axes...>(view)`.
+  The output value type does not need to be default-constructible.
+- `input` is the input binding `iai::in<Axes...>(view)` over the same axes and equal logical extents as `output`.
+  The input element type may be `const` or differ from the output element type.
+  Both bindings and the neighborhood must share the same axis order (`Axes...` covering `[0, rank)`).
 - `points` or `Points` is a neighborhood descriptor of the same rank as the views, with a nonzero, compile-time point count.
-  Passing it as the value template argument `Points` infers the axes from the descriptor and keeps its exact offsets available at compile time.
-- `updater` is forwarded as `Updater&&`.
-  It must be callable with an `OutputView::value_type&` and an `std::array<InputView::value_type, point_count>` of neighbor values in descriptor order.
-  It returns `void`, may only modify its first argument, and must support concurrent calls under OpenMP.
+  Passing a `constexpr` descriptor as the non-type template argument `Points` keeps its exact offsets available at compile time.
+- `updater` is a pure, value-returning callable forwarded as `Updater&&`.
+  Iai calls `updater(neighbors)` with a `std::array<InputView::value_type, point_count>` in descriptor order.
+  The returned value must be assignable to `OutputView::reference`.
+  The updater may read immutable parameters. Access to the destination's backing storage is reserved for the executor's assignment.
+  The updater must support concurrent calls under OpenMP.
 
 **Returns**
 
 - `void`
 
-The call applies one stencil eagerly.
-Raw views and 1-argument `iai::out<Axes...>(view)` bindings value-initialize each admitted result before calling the updater.
-A 2-argument `iai::out<Axes...>(view, identity)` binding initializes from its supplied identity, and an `iai::inout<Axes...>(view)` binding initializes from the previous output element.
-Iai stores the result once after the updater returns.
+The call applies one stencil eagerly and assigns each admitted output element directly from the value returned by `updater`.
 All updates are complete when the stencil call returns.
-Projected operands can express different input and output roles on the same axes.
 Broadcasts and independently reordered operands are unsupported.
 
 Supported mappings are the standard `std::layout_right`, `std::layout_left`, and `std::layout_stride` mappings, the four [base tiled layouts](layout-tiled.md), and [`layout_tiled_strided`](submdspan.md) views produced by `std::submdspan` (both tile-aligned and unaligned).
@@ -55,6 +48,23 @@ If both are base tiled, their tile extents must match.
 Input and output storage must be disjoint, including partial overlap.
 Debug builds check dynamic extent mismatches and overlap when the accessor and handle permit it.
 The preconditions also apply to custom accessors.
+
+To update an existing destination using both its current values and a stencil result, compute the stencil into a disjoint temporary, then combine the two with [`md_map`](md-map.md) over the admitted interior.
+
+#### Host cache budgets
+
+Set these environment variables before launching the program to tune automatic stencil work blocks.
+
+- `IAI_PLC_BUDGET` sets the private-cache budget per thread.
+- `IAI_SLC_BUDGET` sets the shared-cache budget for the team. Iai divides it by the number of threads used for planning.
+
+Both settings apply to affine, tiled, and microtile planners. When both are set, Iai uses the smaller per-thread budget.
+Each value is a positive integer in bytes, optionally followed by `B`, `KiB`, `MiB`, or `GiB`.
+For example, launch an executable with `IAI_PLC_BUDGET=16KiB IAI_SLC_BUDGET=1MiB ./my_program`.
+Iai reads both variables on the first automatic plan. If neither value is valid, Iai uses a `1MiB` budget per work block.
+
+The budgets are targets for the estimated input footprint, including the halo, plus the output footprint of a work block.
+The smallest executable block can exceed its budget. The flat center-only executor and tiled subviews that use fixed tile-by-tile traversal don't use these budgets.
 
 ### `iai::neighborhood`
 

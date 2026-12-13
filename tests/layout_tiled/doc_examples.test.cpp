@@ -183,9 +183,9 @@ void multiply(Matrix c, Matrix a, Matrix b) {
 using Grid = std::mdspan<int, std::extents<std::size_t, 4, 4>, layout_tiled::layout_rtr<2, 2>>;
 
 void sum_neighbors(Grid output, Grid input) {
-  iai::stencil<I, J>(output, input, iai::cross<2, 1>, [](auto& value, auto points) -> void {
+  iai::stencil(iai::out<I, J>(output), iai::in<I, J>(input), iai::cross<2, 1>, [](auto points) -> int {
     auto [north, west, center, east, south] = points;
-    value                                   = north + west + center + east + south;
+    return north + west + center + east + south;
   });
 }
 // --8<-- [end:stencil]
@@ -206,9 +206,9 @@ void stencil_on_subdomain(LargeTiledGrid dst, LargeTiledGrid src) {
   auto dst_sub = std::submdspan(dst, std::pair{1, 7}, std::pair{1, 7});
   auto src_sub = std::submdspan(src, std::pair{1, 7}, std::pair{1, 7});
 
-  iai::stencil<I, J>(dst_sub, src_sub, iai::cross<2, 1>, [](double& out, auto pts) -> void {
+  iai::stencil(iai::out<I, J>(dst_sub), iai::in<I, J>(src_sub), iai::cross<2, 1>, [](auto pts) -> double {
     auto [north, west, center, east, south] = pts;
-    out                                     = 0.5 * center + 0.125 * (north + west + east + south);
+    return 0.5 * center + 0.125 * (north + west + east + south);
   });
 }
 // --8<-- [end:tutorial_submdspan_stencil]

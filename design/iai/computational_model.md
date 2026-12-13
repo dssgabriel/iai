@@ -76,7 +76,7 @@ flowchart TD
 3. **Operand bindings and axis projections** relate operation axes to each
    operand's dimensions and specify its role (`in`, write-only `out` without an
    identity for `md_map`/`md_copy`/`stencil`, initialized `out` with an
-   explicit identity for `md_reduce`/`stencil`, or read-modify-write `inout`).
+   explicit identity for `md_reduce`, or read-modify-write `inout`).
    Bindings are purely declarative and lazy: constructing a binding neither
    moves data nor performs work.
 
