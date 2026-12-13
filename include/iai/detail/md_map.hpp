@@ -310,15 +310,9 @@ md_map_binding_offset(const Binding& binding, const std::array<std::size_t, OutR
 // Check if Output and Input have identical mappings and projections (allowing flat 1-D traversal).
 template <class Output, class Input>
 [[nodiscard]] auto md_map_identical_dense_mapping(const Output& output, const Input& input) noexcept -> bool {
-  if constexpr (std::same_as<typename Output::axes_type, typename Input::axes_type>
-                && std::same_as<typename Output::view_type::layout_type, typename Input::view_type::layout_type>
-                && requires {
-                     { output.view().mapping() == input.view().mapping() } -> std::convertible_to<bool>;
-                   }) {
-    return static_cast<bool>(output.view().mapping() == input.view().mapping());
+  if constexpr (std::same_as<typename Output::axes_type, typename Input::axes_type>) {
+    return same_view_mapping(output.view(), input.view());
   } else {
-    (void)output;
-    (void)input;
     return false;
   }
 }

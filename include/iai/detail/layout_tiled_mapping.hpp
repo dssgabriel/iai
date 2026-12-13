@@ -17,6 +17,17 @@
 
 namespace iai::detail {
 
+template <class Output, class Input>
+[[nodiscard]] auto same_view_mapping(const Output& output, const Input& input) noexcept -> bool {
+  if constexpr (std::same_as<typename Output::layout_type, typename Input::layout_type> && requires {
+                  { output.mapping() == input.mapping() } -> std::convertible_to<bool>;
+                }) {
+    return static_cast<bool>(output.mapping() == input.mapping());
+  } else {
+    return false;
+  }
+}
+
 template <class>
 struct known_layout_tiled_layout {
   static constexpr bool is_recognized = false;

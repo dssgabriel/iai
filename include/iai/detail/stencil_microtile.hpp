@@ -173,7 +173,7 @@ struct stencil_microtile_policy {
   static constexpr bool enabled = false;
   static constexpr int mode     = 0; // automatic, explicit streaming, explicit shape
   static constexpr std::array<std::size_t, Rank> shape{};
-  static constexpr std::size_t budget = 1024UL * 1024UL;
+  static constexpr std::size_t budget = stencil_default_cache_budget;
 };
 
 // Optional controls preserve old mode/shape/budget specializations.
@@ -363,7 +363,7 @@ auto inspect_stencil_microtile_work_plan(
   const Points& points,
   const stencil_box<Points::rank>& interior,
   std::size_t workers,
-  std::size_t budget = stencil_microtile_policy<Points::rank>::budget
+  std::size_t budget = 0
 ) {
   constexpr auto rank = Points::rank;
   using policy        = stencil_microtile_policy<rank>;
@@ -517,7 +517,13 @@ auto inspect_stencil_microtile_work_plan(
     result.shape = policy::shape;
   }
   if constexpr (policy::mode == 0) {
-    auto best = score(row);
+    if (budget == 0) {
+      budget = stencil_host_cache_budget(workers, policy::budget);
+    }
+    if (bytes(row) > budget) {
+      result.shape.fill(1);
+    }
+    auto best = score(result.shape);
     // Streaming and each axis-biased balanced seed share a bounded growth search.
     // Retain the old power-of-two family beside aspect-ratio growth.
     for (int family : {0, 1}) {
@@ -604,7 +610,7 @@ IAI_ALWAYS_INLINE void stencil_microtile_update_fragment(
   Updater& updater,
   std::index_sequence<L...>
 ) {
-  (stencil_apply<typename Output::value_type>(
+  (stencil_apply(
      updater,
      [&]() -> decltype(auto) { return destination[base + L]; },
      [&] -> auto {
@@ -924,7 +930,7 @@ IAI_ALWAYS_INLINE void stencil_fragment_update(
   std::index_sequence<L...>
 ) {
   constexpr auto& plan = static_stencil_fragment_plan<Input, Points, Phase, Width>;
-  (stencil_apply<typename Output::value_type>(
+  (stencil_apply(
      updater,
      [&]() -> decltype(auto) { return destination[base + plan.offset + L]; },
      [&] -> auto {
@@ -1053,7 +1059,7 @@ IAI_ALWAYS_INLINE void stencil_microtile_full_span_impl(
 
 template <class Output, class Input, class Points, class Updater>
 IAI_NOINLINE void stencil_microtile_full_span(
-  typename Output::element_type* destination,
+  typename Output::element_type* IAI_RESTRICT destination,
   typename Input::element_type* IAI_RESTRICT source,
   std::size_t base,
   std::size_t count,
@@ -1102,6 +1108,9 @@ IAI_ALWAYS_INLINE void stencil_microtile_row_impl(
     }
   }
   auto fallback = [&](std::size_t end) -> auto {
+    // Fringe access shares the same restricted handles as the full spans.
+    const Output fringe_output(destination, output.mapping(), output.accessor());
+    const Input fringe_input(source, input.mapping(), input.accessor());
     for (; tile[axis] < end; ++tile[axis], base += plan.lanes) {
       stencil_box<Points::rank> box;
       bool empty = false;
@@ -1113,11 +1122,13 @@ IAI_ALWAYS_INLINE void stencil_microtile_row_impl(
       }
       if (!empty) {
         std::array<std::size_t, Points::rank> coordinate{};
-        stencil_reference_loop(output, input, points, box, coordinate, updater);
+        stencil_reference_loop(fringe_output, fringe_input, points, box, coordinate, updater);
       }
     }
   };
-  fallback(full_begin);
+  if (tile[axis] < full_begin) {
+    fallback(full_begin);
+  }
   if (full_end > full_begin) {
     if constexpr (stencil_microtile_controls<stencil_microtile_policy<Points::rank>>::kernel == 1) {
       stencil_microtile_full_span<Output, Input, Points>(
@@ -1141,12 +1152,14 @@ IAI_ALWAYS_INLINE void stencil_microtile_row_impl(
     base += (full_end - full_begin) * plan.lanes;
     tile[axis] = full_end;
   }
-  fallback(row_end);
+  if (tile[axis] < row_end) {
+    fallback(row_end);
+  }
 }
 
 template <class Output, class Input, class Points, class Updater>
 IAI_NOINLINE void stencil_microtile_row(
-  typename Output::element_type* destination,
+  typename Output::element_type* IAI_RESTRICT destination,
   typename Input::element_type* IAI_RESTRICT source,
   const Output& output,
   const Input& input,
@@ -1161,11 +1174,11 @@ IAI_NOINLINE void stencil_microtile_row(
   stencil_microtile_row_impl(destination, source, output, input, points, interior, tile, end, strides, updater, full);
 }
 
-// One restricted-source boundary per cache region; destination may alias a
-// callback capture. Runtime rows share the bounded compile-time lane recipe.
+// One restricted-pointer boundary per cache region. Runtime rows share the
+// bounded compile-time lane recipe.
 template <class Output, class Input, class Points, class Updater>
 IAI_NOINLINE void stencil_microtile_block_kernel(
-  typename Output::element_type* destination,
+  typename Output::element_type* IAI_RESTRICT destination,
   typename Input::element_type* IAI_RESTRICT source,
   const Output& output,
   const Input& input,

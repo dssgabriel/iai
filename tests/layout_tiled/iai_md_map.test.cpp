@@ -20,7 +20,6 @@
 #include <gtest/gtest.h>
 #include <iai/md_map.hpp>
 #include <iai/md_reduce.hpp>
-#include <iai/stencil.hpp>
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_ltr.hpp>
 #include <layout_tiled/layout_rtl.hpp>
@@ -181,20 +180,6 @@ TEST(iai_md_map, compile_time_contracts) {
   };
   static_assert(!can_md_reduce<K, decltype(t_out_no_id), decltype(t_in_ik), decltype(t_in_kj), decltype(red_upd)>);
   static_assert(can_md_reduce<K, decltype(t_out_id), decltype(t_in_ik), decltype(t_in_kj), decltype(red_upd)>);
-
-  // 1-arg iai::out(view) also works with iai::stencil.
-  std::vector<double> s_in(16, 1.0);
-  std::vector<double> s_out(16, -5.0);
-  const std::mdspan<double, std::dextents<std::size_t, 2>> sin_v(s_in.data(), 4, 4);
-  const std::mdspan<double, std::dextents<std::size_t, 2>> sout_v(s_out.data(), 4, 4);
-  constexpr auto cross = iai::neighborhood<I, J>(
-    iai::offsets<iai::offset<0, 0>, iai::offset<-1, 0>, iai::offset<1, 0>, iai::offset<0, -1>, iai::offset<0, 1>>
-  );
-  iai::stencil(iai::out<I, J>(sout_v), iai::in<I, J>(sin_v), cross, [](const auto& pts) -> double {
-    return pts[0] + pts[1] + pts[2] + pts[3] + pts[4];
-  });
-  EXPECT_DOUBLE_EQ((sout_v[1, 1]), 5.0);
-  EXPECT_DOUBLE_EQ((sout_v[0, 0]), -5.0);
 }
 
 template <class Layout>
