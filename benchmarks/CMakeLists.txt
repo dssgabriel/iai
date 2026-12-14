@@ -9,9 +9,6 @@ set(
   tensor_contraction
 )
 
-if(IAI_BENCH_ENABLE_OMP)
-  find_package(OpenMP REQUIRED)
-endif()
 if(IAI_BENCH_ENABLE_BLAS)
   find_package(BLAS REQUIRED)
   find_path(
@@ -59,10 +56,6 @@ foreach(bench ${ALL_BENCHMARKS})
     layout_tiled.benchmarks.${bench}
     PRIVATE iai::iai nanobench
   )
-  if(IAI_BENCH_ENABLE_OMP)
-    target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DIAI_BENCH_ENABLE_OMP)
-    target_link_libraries(layout_tiled.benchmarks.${bench} PRIVATE OpenMP::OpenMP_CXX)
-  endif()
   if(IAI_BENCH_ENABLE_CHECKS)
     target_compile_definitions(layout_tiled.benchmarks.${bench} PRIVATE -DIAI_BENCH_ENABLE_CHECKS)
   endif()

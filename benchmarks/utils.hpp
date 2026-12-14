@@ -25,7 +25,7 @@
 #include <utility>
 
 #include <nanobench.h>
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #include <omp.h>
 #endif
 
@@ -131,7 +131,7 @@ template <class MdSpan>
 [[nodiscard]] auto l2_norm(MdSpan m) -> double {
   const auto ptr = m.data_handle();
   double sum     = 0.0;
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for reduction(+ : sum)
 #endif
   for (size_t e = 0; e < m.size(); ++e) {
@@ -146,7 +146,7 @@ template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type>
 auto fill_zeroes(MdSpan m) -> void {
   auto ptr = m.data_handle();
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t e = 0; e < m.size(); ++e) {
@@ -162,7 +162,7 @@ template <class MdSpanSrc, class MdSpanDst>
 auto fill_1d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
   assert(src.extent(0) == dst.extent(0));
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t i = 0; i < dst.extent(0); ++i) {
@@ -178,7 +178,7 @@ auto fill_2d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
   assert(src.extent(0) == dst.extent(0));
   assert(src.extent(1) == dst.extent(1));
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < dst.extent(0); ++i) {
@@ -197,7 +197,7 @@ auto fill_3d_copy(MdSpanDst dst, const MdSpanSrc src) -> void {
   assert(src.extent(1) == dst.extent(1));
   assert(src.extent(2) == dst.extent(2));
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t i = 0; i < dst.extent(0); ++i) {
@@ -214,7 +214,7 @@ template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type> && (1 == MdSpan::rank())
 auto fill_1d_uniform01(MdSpan m, ankerl::nanobench::Rng& rng) -> void {
   const std::uint64_t base_seed = rng();
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t i = 0; i < m.extent(0); ++i) {
@@ -228,7 +228,7 @@ template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type> && (2 == MdSpan::rank())
 auto fill_2d_uniform01(MdSpan m, ankerl::nanobench::Rng& rng) -> void {
   const std::uint64_t base_seed = rng();
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t i = 0; i < m.extent(0); ++i) {
@@ -244,7 +244,7 @@ template <class MdSpan>
   requires std::is_floating_point_v<typename MdSpan::value_type> && (3 == MdSpan::rank())
 auto fill_3d_uniform01(MdSpan m, ankerl::nanobench::Rng& rng) -> void {
   const std::uint64_t base_seed = rng();
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < m.extent(0); ++i) {

@@ -1,16 +1,16 @@
-cmake_minimum_required(VERSION 3.30)
+cmake_minimum_required(VERSION 4.5)
 
-project(layout-tiled VERSION 0.1.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for `std::mdspan`")
+project(iai VERSION 0.1.0 LANGUAGES CXX DESCRIPTION "Tiled mdspan layouts and layout-aware execution")
 
 # --- PROJECT OPTIONS --- #
 option(IAI_BUILD_TESTS "Enable building tests. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_BUILD_BENCHMARKS "Enable building benchmarks. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_ENABLE_KOKKOS_MDSPAN "Build with Kokkos reference mdspan implementation. Default: ON. Values: { ON, OFF }." ON)
 option(IAI_ENABLE_DEVICE_OFFLOAD "Enable device offload. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_ENABLE_OPENMP "Enable the OpenMP backend for Iai." OFF)
 
 # Benchmark options
 option(IAI_BENCH_ENABLE_CHECKS "Enable checking benchmarks results. Default: OFF. Values: { ON, OFF }." OFF)
-option(IAI_BENCH_ENABLE_OMP "Enable building benchmarks with OpenMP. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_BENCH_ENABLE_BLAS "Enable building GEMM/GEMV benchmarks with BLAS. Default: OFF. Values: { ON, OFF }." OFF)
 
 # Resolve device offload
@@ -42,11 +42,12 @@ if(IAI_ENABLE_DEVICE_OFFLOAD)
 endif()
 
 # --- PROJECT DEPENDENCIES --- #
+include(GNUInstallDirs)
 include(FetchContent)
 if(IAI_ENABLE_KOKKOS_MDSPAN)
-  set(MDSPAN_INSTALL_STDMODE_HEADERS ON CACHE BOOL "Install the mdspan compatibility headers" FORCE)
   FetchContent_Declare(
     mdspan
+    EXCLUDE_FROM_ALL
     GIT_REPOSITORY https://github.com/kokkos/mdspan.git
     GIT_TAG e632e5d1b5c312f2c2e4cb222591db6a4f75dc57 # 5.3.0
   )
@@ -124,6 +125,16 @@ endif()
 # --- PROJECT TARGETS --- #
 add_subdirectory(include/layout_tiled)
 add_subdirectory(include/iai)
+
+if(IAI_ENABLE_KOKKOS_MDSPAN)
+  # Install the bundled headers without upstream's CMake package scripts.
+  install(DIRECTORY "${mdspan_SOURCE_DIR}/include/mdspan" "${mdspan_SOURCE_DIR}/include/experimental"
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+  )
+  get_directory_property(mdspan_version DIRECTORY "${mdspan_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
+  install(PACKAGE_INFO mdspan EXPORT mdspanTargets VERSION ${mdspan_version})
+endif()
+install(PACKAGE_INFO iai EXPORT iai-targets)
 
 if(IAI_BUILD_TESTS)
   enable_testing()

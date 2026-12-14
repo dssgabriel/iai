@@ -28,7 +28,7 @@
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_rtl.hpp>
 #include <nanobench.h>
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #include <omp.h>
 #endif
 #if defined(IAI_BENCH_ENABLE_BLAS)
@@ -62,7 +62,7 @@ template <class Matrix, class Vector, class Output>
 auto naive_gemv(const Matrix A, const Vector x, Output y) -> void {
   assert(A.extent(1) == x.extent(0));
   assert(A.extent(0) == y.extent(0));
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t i = 0; i < A.extent(0); ++i) {
@@ -79,12 +79,12 @@ auto cache_blocked_gemv(const Matrix A, const Vector x, Output y) -> void {
   assert(A.extent(1) == x.extent(0));
   assert(A.extent(0) == y.extent(0));
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t tile_i = 0; tile_i < y.extent(0); tile_i += TILE_I) {
     const size_t i_end = std::min(tile_i + TILE_I, y.extent(0));
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
     for (size_t i = tile_i; i < i_end; ++i) {
@@ -94,7 +94,7 @@ auto cache_blocked_gemv(const Matrix A, const Vector x, Output y) -> void {
       const size_t k_end = std::min(tile_k + TILE_K, x.extent(0));
       for (size_t k = tile_k; k < k_end; ++k) {
         const Type xk = x[k];
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
         for (size_t i = tile_i; i < i_end; ++i) {
@@ -114,12 +114,12 @@ auto data_tiled_gemv(const Matrix A, const Vector x, Output y) -> void {
   using XTile = std::mdspan<Type, std::extents<size_t, TILE_K>, std::layout_left>;
   using YTile = std::mdspan<Type, std::extents<size_t, TILE_I>, std::layout_left>;
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t tile_i = 0; tile_i < y.extent(0); tile_i += TILE_I) {
     auto y_tile = YTile(y.data_handle() + y.mapping().tile_offset_outer(tile_i));
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
     for (size_t i = 0; i < TILE_I; ++i) {
@@ -130,7 +130,7 @@ auto data_tiled_gemv(const Matrix A, const Vector x, Output y) -> void {
       const auto x_tile = XTile(x.data_handle() + x.mapping().tile_offset_outer(tile_k));
       for (size_t k = 0; k < TILE_K; ++k) {
         const Type xk = x_tile[k];
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
         for (size_t i = 0; i < TILE_I; ++i) {
@@ -147,12 +147,12 @@ auto submdspan_tiled_gemv(const Matrix A, const Vector x, Output y) -> void {
   assert(A.extent(1) == x.extent(0));
   assert(A.extent(0) == y.extent(0));
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t tile_i = 0; tile_i < y.extent(0); tile_i += TILE_I) {
     auto y_tile = std::submdspan(y, std::pair{tile_i, tile_i + TILE_I});
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
     for (size_t i = 0; i < TILE_I; ++i) {
@@ -163,7 +163,7 @@ auto submdspan_tiled_gemv(const Matrix A, const Vector x, Output y) -> void {
       const auto x_tile = std::submdspan(x, std::pair{tile_k, tile_k + TILE_K});
       for (size_t k = 0; k < TILE_K; ++k) {
         const Type xk = x_tile[k];
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
         for (size_t i = 0; i < TILE_I; ++i) {
@@ -279,7 +279,7 @@ auto run_bench(const Config& cfg) -> int {
 #else
   ankerl::nanobench::Bench benchmark;
   benchmark.output(nullptr);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
   benchmark.title(std::format("{0}x{0} GEMV {1}C", n, omp_get_max_threads())).timeUnit(1s, "s").relative(true);
 #else
   benchmark.title(std::format("{0}x{0} GEMV 1C", n)).timeUnit(1s, "s").relative(true);

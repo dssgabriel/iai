@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Breaking:** Require CMake 4.5 and switch to CPS-only packaging.
 - **Breaking (`iai::stencil`):** Pass disjoint views as `iai::out<Axes...>(dst)` and `iai::in<Axes...>(src)`.
   The pure updater takes `fn(neighbors)` and returns a value assignable to the destination reference.
   This replaces the raw-view, initialized-output, and mutating call forms and removes the `iai::md_stencil` alias.

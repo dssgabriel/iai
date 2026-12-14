@@ -99,22 +99,10 @@ foreach(test ${ALL_TESTS})
   )
   if(test MATCHES "^iai" OR test STREQUAL "doc_examples")
     target_link_libraries(layout_tiled.tests.${test} PRIVATE iai::iai)
+  else()
+    target_link_libraries(layout_tiled.tests.${test} PRIVATE iai::layouts)
   endif()
-  target_link_libraries(
-    layout_tiled.tests.${test}
-    PRIVATE
-      layout_tiled::layout_tiled
-      GTest::gtest
-      GTest::gtest_main
-  )
-  if(IAI_ENABLE_KOKKOS_MDSPAN)
-    target_link_libraries(layout_tiled.tests.${test} PRIVATE mdspan::mdspan)
-  endif()
-
-  if(test MATCHES "^iai_stencil" AND IAI_BENCH_ENABLE_OMP)
-    find_package(OpenMP REQUIRED)
-    target_link_libraries(layout_tiled.tests.${test} PRIVATE OpenMP::OpenMP_CXX)
-  endif()
+  target_link_libraries(layout_tiled.tests.${test} PRIVATE GTest::gtest_main)
 
   gtest_discover_tests(layout_tiled.tests.${test})
 endforeach()

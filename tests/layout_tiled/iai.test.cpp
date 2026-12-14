@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include <array>
+#include <atomic>
 #include <concepts>
 #include <cstddef>
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
@@ -283,7 +284,7 @@ struct offset_counting_accessor {
   }
 
   constexpr auto offset(data_handle_type handle, std::size_t amount) const noexcept -> data_handle_type {
-    ++*offset_count;
+    std::atomic_ref{*offset_count}.fetch_add(1, std::memory_order_relaxed);
     return handle + amount;
   }
 };
@@ -298,7 +299,7 @@ struct counting_accessor {
   std::size_t* access_count{}; // NOLINT(misc-non-private-member-variables-in-classes)
 
   constexpr auto access(data_handle_type handle, std::size_t offset) const noexcept -> reference {
-    ++*access_count;
+    std::atomic_ref{*access_count}.fetch_add(1, std::memory_order_relaxed);
     return handle[offset];
   }
 

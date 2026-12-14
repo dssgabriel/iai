@@ -519,7 +519,7 @@ auto host_native_tiled_reduce(
     output_tile_count *= tile_counts[axis];
   }
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t work_item = 0; work_item < output_tile_count; ++work_item) {

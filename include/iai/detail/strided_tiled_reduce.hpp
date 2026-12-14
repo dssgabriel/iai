@@ -16,7 +16,7 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #include <omp.h>
 #endif
 
@@ -345,7 +345,7 @@ IAI_ALWAYS_INLINE void reduce_affine_inner_simd_row(
       const std::array<std::size_t, sizeof...(InputIndexes)> row_in_strides{
         std::get<InputIndexes>(in_ops).strides[fast_out_axis]...
       };
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
       for (std::size_t j = 0; j < fast_len; ++j) {
@@ -654,7 +654,7 @@ void host_affine_strided_reduce(
   // Parallelize over output elements (row/slice slices when rank > 1).
   if constexpr (Output::axes_type::size == 1) {
     constexpr std::size_t out_axis = Output::axes_type::values[0];
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
     for (std::size_t i = 0; i < extents[out_axis]; ++i) {
@@ -685,7 +685,7 @@ void host_affine_strided_reduce(
   } else {
     constexpr std::size_t outer_axis = Output::axes_type::values[0];
     const std::size_t outer_extent   = extents[outer_axis];
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
     for (std::size_t outer_idx = 0; outer_idx < outer_extent; ++outer_idx) {
@@ -1134,7 +1134,7 @@ auto host_tiled_strided_fragment_reduce(
   const std::array<std::array<std::size_t, ProblemRank>, std::tuple_size_v<InputTuple>>& in_strides,
   Updater& updater
 ) -> void {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t out_item = 0; out_item < output_tile_count; ++out_item) {
@@ -1253,7 +1253,7 @@ void host_tiled_strided_reduce(
     }
   }
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t out_item = 0; out_item < output_tile_count; ++out_item) {
@@ -1376,7 +1376,7 @@ void host_direct_strided_reduce(
     reduction_count *= extents[axis];
   }
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t out_item = 0; out_item < output_count; ++out_item) {

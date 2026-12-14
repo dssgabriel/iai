@@ -16,7 +16,7 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #include <omp.h>
 #endif
 
@@ -569,7 +569,7 @@ auto execute_md_map_flat_dense(
   if constexpr (md_map_all_arithmetic_default_accessors<Output, InputTuple>(indexes)) {
     if (disjoint) {
       auto run_restricted = [&]<class OutPtr>(OutPtr* __restrict dst) -> void {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
         for (std::size_t i = 0; i < total; ++i) {
@@ -581,7 +581,7 @@ auto execute_md_map_flat_dense(
     }
   }
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t i = 0; i < total; ++i) {
@@ -641,7 +641,7 @@ IAI_ALWAYS_INLINE auto md_map_affine_simd_row_restricted(
   Fn& fn,
   std::index_sequence<Is...>
 ) -> void {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
   for (std::size_t i = 0; i < len; ++i) {
@@ -904,7 +904,7 @@ auto execute_md_map_affine_strided(
         const auto in_ptrs = std::tuple{std::get<Is>(in_ops).handle...};
         const std::array<std::size_t, sizeof...(Is)> steps{in_strides[Is][0]...};
         auto run_1d = [&]<class OutPtr>(OutPtr* __restrict out_p) -> void {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
           for (std::size_t i = 0; i < len; ++i) {
@@ -920,7 +920,7 @@ auto execute_md_map_affine_strided(
         return;
       }
     }
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
     for (std::size_t i = 0; i < len; ++i) {
@@ -930,7 +930,7 @@ auto execute_md_map_affine_strided(
   } else {
     const std::size_t outer_dim = order[0];
     const std::size_t outer_len = extents[outer_dim];
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
     for (std::size_t outer = 0; outer < outer_len; ++outer) {
@@ -991,7 +991,7 @@ auto execute_md_map_tiled_aligned(
 
   const std::array<std::size_t, sizeof...(Is)> zero_in{};
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t item = 0; item < total_tiles; ++item) {
@@ -1287,7 +1287,7 @@ auto execute_md_map_blocked_conversion(
     total_blocks *= block_counts[d];
   }
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t item = 0; item < total_blocks; ++item) {
@@ -1347,7 +1347,7 @@ auto execute_md_map_direct_fallback(
     total *= extents[d];
   }
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t item = 0; item < total; ++item) {

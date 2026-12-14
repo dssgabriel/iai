@@ -31,7 +31,7 @@
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #include <omp.h>
 #endif
 
@@ -72,7 +72,7 @@ struct Config {
 
 #if !defined(IAI_BENCH_ENABLE_CHECKS)
 auto thread_count() noexcept -> int {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
   return omp_get_max_threads();
 #else
   return 1;
@@ -81,7 +81,7 @@ auto thread_count() noexcept -> int {
 #endif
 
 auto stream_copy(Type* __restrict dst, const Type* __restrict src, const size_t count) noexcept -> void {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
   for (size_t i = 0; i < count; ++i) {
@@ -93,7 +93,7 @@ auto bulk_memcpy_baseline(Type* dst, const Type* src, const size_t count) noexce
   if (count == 0 || dst == src) {
     return;
   }
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
   constexpr size_t min_bytes = size_t{256} * 1024;
   if (count * sizeof(Type) >= min_bytes) {
 #pragma omp parallel
@@ -117,7 +117,7 @@ template <class DstSpan, class SrcSpan>
 auto naive_copy_2d(DstSpan dst, const SrcSpan src) -> void {
   const size_t M = dst.extent(0);
   const size_t N = dst.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < M; ++i) {
@@ -132,7 +132,7 @@ auto naive_copy_3d(DstSpan dst, const SrcSpan src) -> void {
   const size_t D0 = dst.extent(0);
   const size_t D1 = dst.extent(1);
   const size_t D2 = dst.extent(2);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < D0; ++i) {
@@ -148,7 +148,7 @@ template <size_t TM, size_t TN, class DstSpan, class SrcSpan>
 auto hand_pack_2d(DstSpan dst, const SrcSpan src) -> void {
   const size_t M = dst.extent(0);
   const size_t N = dst.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t ti = 0; ti < M; ti += TM) {
@@ -169,7 +169,7 @@ template <size_t TM, size_t TN, class DstSpan, class SrcSpan>
 auto hand_unpack_2d(DstSpan dst, const SrcSpan src) -> void {
   const size_t M = dst.extent(0);
   const size_t N = dst.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t ti = 0; ti < M; ti += TM) {
@@ -191,7 +191,7 @@ auto hand_pack_3d(DstSpan dst, const SrcSpan src) -> void {
   const size_t D0 = dst.extent(0);
   const size_t D1 = dst.extent(1);
   const size_t D2 = dst.extent(2);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t t0 = 0; t0 < D0; t0 += T0) {
@@ -217,7 +217,7 @@ auto hand_unpack_3d(DstSpan dst, const SrcSpan src) -> void {
   const size_t D0 = dst.extent(0);
   const size_t D1 = dst.extent(1);
   const size_t D2 = dst.extent(2);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t t0 = 0; t0 < D0; t0 += T0) {
@@ -242,7 +242,7 @@ template <class DstSpan, class SrcSpan>
 auto naive_transpose_2d(DstSpan dst, const SrcSpan src) -> void {
   const size_t M = src.extent(0);
   const size_t N = src.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t j = 0; j < N; ++j) {
@@ -256,7 +256,7 @@ template <size_t B, class DstSpan, class SrcSpan>
 auto hand_blocked_transpose_2d(DstSpan dst, const SrcSpan src) -> void {
   const size_t M = src.extent(0);
   const size_t N = src.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t j0 = 0; j0 < N; j0 += B) {
@@ -277,7 +277,7 @@ auto naive_perm_3d_kij(DstSpan dst, const SrcSpan src) -> void {
   const size_t D0 = src.extent(0);
   const size_t D1 = src.extent(1);
   const size_t D2 = src.extent(2);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t k = 0; k < D2; ++k) {
@@ -294,7 +294,7 @@ auto hand_blocked_perm_3d_kij(DstSpan dst, const SrcSpan src) -> void {
   const size_t D0 = src.extent(0);
   const size_t D1 = src.extent(1);
   const size_t D2 = src.extent(2);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t i = 0; i < D0; ++i) {
@@ -318,7 +318,7 @@ auto naive_nchw_to_nhwc(DstSpan dst, const SrcSpan src) -> void {
   const size_t C = src.extent(1);
   const size_t H = src.extent(2);
   const size_t W = src.extent(3);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t b = 0; b < B; ++b) {
@@ -338,7 +338,7 @@ auto naive_nhwc_to_nchw(DstSpan dst, const SrcSpan src) -> void {
   const size_t H = src.extent(1);
   const size_t W = src.extent(2);
   const size_t C = src.extent(3);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t b = 0; b < B; ++b) {
@@ -881,7 +881,7 @@ auto bench_perm4d(const Config& cfg) -> int {
 
   ankerl::nanobench::Rng rng(48);
   const std::uint64_t seed = rng();
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (size_t idx = 0; idx < total; ++idx) {

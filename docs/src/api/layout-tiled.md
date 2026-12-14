@@ -3,7 +3,7 @@
 `layout_tiled` provides four rank-generic physical tiled layout policies for `std::mdspan`.
 Each policy decomposes every logical coordinate into a tile coordinate and a tile-local coordinate and composes standard `std::layout_right` or `std::layout_left` orders at those two levels.
 
-Include the header for the chosen policy and link `layout_tiled::layout_tiled` (or `iai::iai`, which links it transitively).
+Include the header for the chosen policy and link `iai::layouts` (or `iai::iai`, which links it transitively).
 
 ## Layout policies
 
