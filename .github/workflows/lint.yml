@@ -16,7 +16,7 @@ on:
       - '.clang-format'
       - '.github/workflows/lint.yml'
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "stack/**" ]
     paths:
       - 'include/**'
       - 'tests/**'
@@ -48,9 +48,11 @@ jobs:
           ninjaVersion: "^1.12.1"
 
       - name: Configure
+        # Lint runs before Ninja generates the .modmap files referenced by compile_commands.json.
         run: >
           cmake
           -B build
+          -DCMAKE_CXX_SCAN_FOR_MODULES=OFF
           -DIAI_BUILD_TESTS=ON
           -DIAI_BUILD_BENCHMARKS=ON
 

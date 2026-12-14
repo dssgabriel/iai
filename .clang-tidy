@@ -12,7 +12,6 @@ Checks:
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
   google-*,
-  -google-readability-avoid-underscore-in-googletest-name,
   hicpp-*,
   -hicpp-uppercase-literal-suffix,
   -hicpp-named-parameter,
@@ -35,3 +34,4 @@ FormatStyle: file
 
 CheckOptions:
   - { key: readability-identifier-naming.MemberSuffix, value: _ }
+  - { key: modernize-use-trailing-return-type.TransformLambdas, value: none }

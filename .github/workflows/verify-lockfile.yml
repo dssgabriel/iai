@@ -2,7 +2,7 @@ name: Verify Lockfile
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "stack/**" ]
   push:
     branches: [ "main" ]
 

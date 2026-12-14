@@ -17,7 +17,8 @@
 #include <mdspan>
 #endif
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <iai/md_map.hpp>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_ltl.hpp>
@@ -124,7 +125,7 @@ struct CustomRowMajorLayout {
   };
 };
 
-TEST(iai_md_map, compile_time_contracts) {
+TEST_CASE("iai-md-map.compile-time-contracts", "[iai-md-map]") {
   using Mat  = std::mdspan<double, std::dextents<std::size_t, 2>>;
   using Vec  = std::mdspan<double, std::dextents<std::size_t, 1>>;
   using St8  = std::mdspan<double, std::extents<std::size_t, 8, 8>>;
@@ -138,16 +139,16 @@ TEST(iai_md_map, compile_time_contracts) {
   auto in_j      = iai::in<J>(Vec{});
   auto in_k      = iai::in<K>(Vec{});
 
-  auto pure_0 = []() -> double {
+  auto pure_0 = []() {
     return 1.0;
   };
-  auto pure_1 = [](double a) -> double {
+  auto pure_1 = [](double a) {
     return a * 2.0;
   };
-  auto pure_2 = [](double a, double b) -> double {
+  auto pure_2 = [](double a, double b) {
     return a + b;
   };
-  auto mut_1 = [](double& dst, double a) -> void {
+  auto mut_1 = [](double& dst, double a) {
     dst = a;
   };
 
@@ -175,7 +176,7 @@ TEST(iai_md_map, compile_time_contracts) {
   auto t_out_id    = iai::out<I, J>(TMat{}, 0.0);
   auto t_in_ik     = iai::in<I, K>(TMat{});
   auto t_in_kj     = iai::in<K, J>(TMat{});
-  auto red_upd     = [](double& acc, double a, double b) -> void {
+  auto red_upd     = [](double& acc, double a, double b) {
     acc += a * b;
   };
   static_assert(!can_md_reduce<K, decltype(t_out_no_id), decltype(t_in_ik), decltype(t_in_kj), decltype(red_upd)>);
@@ -183,7 +184,7 @@ TEST(iai_md_map, compile_time_contracts) {
 }
 
 template <class Layout>
-void verify_flat_dense_and_broadcast_tiled() {
+auto verify_flat_dense_and_broadcast_tiled() -> void {
   constexpr std::size_t M = 16;
   constexpr std::size_t N = 12;
   using Exts              = std::dextents<std::size_t, 2>;
@@ -206,7 +207,7 @@ void verify_flat_dense_and_broadcast_tiled() {
     bias[i] = 0.5 * static_cast<double>(i) - 3.0;
     for (std::size_t j = 0; j < N; ++j) {
       A[i, j] = static_cast<double>(i * 17 + j * 3) * 0.25;
-      B[i, j] = static_cast<double>(i * 5 - static_cast<std::ptrdiff_t>(j) * 7) * 0.125;
+      B[i, j] = (static_cast<double>(i) * 5 - static_cast<double>(j) * 7) * 0.125;
     }
   }
   for (std::size_t j = 0; j < N; ++j) {
@@ -214,33 +215,33 @@ void verify_flat_dense_and_broadcast_tiled() {
   }
 
   // 1. Flat dense identical mappings (0, 1, 2 inputs + inout + in-place).
-  EXPECT_EQ(iai::detail::inspect_md_map_path(iai::out<I, J>(C)), iai::detail::md_map_path::flat_dense);
-  iai::md_map(iai::out<I, J>(C), []() -> double { return 7.5; });
+  CHECK(iai::detail::inspect_md_map_path(iai::out<I, J>(C)) == iai::detail::md_map_path::flat_dense);
+  iai::md_map(iai::out<I, J>(C), []() { return 7.5; });
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((C[i, j]), 7.5);
+      CHECK_THAT((C[i, j]), Catch::Matchers::WithinULP(7.5, 4));
     }
   }
 
-  EXPECT_EQ(
-    iai::detail::inspect_md_map_path(iai::out<I, J>(C), iai::in<I, J>(A), iai::in<I, J>(B)),
-    iai::detail::md_map_path::flat_dense
+  CHECK(
+    iai::detail::inspect_md_map_path(iai::out<I, J>(C), iai::in<I, J>(A), iai::in<I, J>(B))
+    == iai::detail::md_map_path::flat_dense
   );
-  iai::md_map(iai::out<I, J>(C), iai::in<I, J>(A), iai::in<I, J>(B), [](double a, double b) -> double {
+  iai::md_map(iai::out<I, J>(C), iai::in<I, J>(A), iai::in<I, J>(B), [](double a, double b) {
     return 2.0 * a - 3.0 * b;
   });
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((C[i, j]), (2.0 * A[i, j] - 3.0 * B[i, j]));
+      CHECK_THAT((C[i, j]), Catch::Matchers::WithinULP((2.0 * A[i, j] - 3.0 * B[i, j]), 4));
     }
   }
 
   // Exact in-place out(C), in(C) + inout(C).
-  iai::md_map(iai::out<I, J>(C), iai::in<I, J>(C), [](double c) -> double { return c + 1.0; });
-  iai::md_map(iai::inout<I, J>(C), [](double cur) -> double { return cur * 0.5; });
+  iai::md_map(iai::out<I, J>(C), iai::in<I, J>(C), [](double c) { return c + 1.0; });
+  iai::md_map(iai::inout<I, J>(C), [](double cur) { return cur * 0.5; });
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((C[i, j]), (0.5 * (2.0 * A[i, j] - 3.0 * B[i, j] + 1.0)));
+      CHECK_THAT((C[i, j]), Catch::Matchers::WithinULP((0.5 * (2.0 * A[i, j] - 3.0 * B[i, j] + 1.0)), 4));
     }
   }
 
@@ -248,35 +249,35 @@ void verify_flat_dense_and_broadcast_tiled() {
   const auto bcast_path
     = iai::detail::inspect_md_map_path(iai::out<I, J>(C), iai::in<I, J>(A), iai::in<J>(scale), iai::in<I>(bias));
   if constexpr (iai::detail::recognized_layout_tiled_mdspan<Span>) {
-    EXPECT_EQ(bcast_path, iai::detail::md_map_path::tiled_aligned);
+    CHECK(bcast_path == iai::detail::md_map_path::tiled_aligned);
   } else {
-    EXPECT_EQ(bcast_path, iai::detail::md_map_path::affine_strided);
+    CHECK(bcast_path == iai::detail::md_map_path::affine_strided);
   }
   iai::md_map(
     iai::out<I, J>(C),
     iai::in<I, J>(A),
     iai::in<J>(scale),
     iai::in<I>(bias),
-    [](double a, double s, double bi) -> double { return a * s + bi; }
+    [](double a, double s, double bi) { return a * s + bi; }
   );
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((C[i, j]), (A[i, j] * scale[j] + bias[i]));
+      CHECK_THAT((C[i, j]), Catch::Matchers::WithinULP((A[i, j] * scale[j] + bias[i]), 4));
     }
   }
 
   // 3. In-place inout with broadcast inputs: C(i, j) += scale(j) - bias(i).
-  iai::md_map(iai::inout<I, J>(C), iai::in<J>(scale), iai::in<I>(bias), [](double cur, double s, double bi) -> double {
+  iai::md_map(iai::inout<I, J>(C), iai::in<J>(scale), iai::in<I>(bias), [](double cur, double s, double bi) {
     return cur + s - bi;
   });
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((C[i, j]), (A[i, j] * scale[j] + scale[j]));
+      CHECK_THAT((C[i, j]), Catch::Matchers::WithinULP((A[i, j] * scale[j] + scale[j]), 4));
     }
   }
 }
 
-TEST(iai_md_map, flat_dense_and_broadcast_all_layouts) {
+TEST_CASE("iai-md-map.flat-dense-and-broadcast-all-layouts", "[iai-md-map]") {
   verify_flat_dense_and_broadcast_tiled<std::layout_right>();
   verify_flat_dense_and_broadcast_tiled<std::layout_left>();
   verify_flat_dense_and_broadcast_tiled<layout_tiled::layout_rtr<4, 4>>();
@@ -285,7 +286,7 @@ TEST(iai_md_map, flat_dense_and_broadcast_all_layouts) {
   verify_flat_dense_and_broadcast_tiled<layout_tiled::layout_ltl<4, 4>>();
 }
 
-TEST(iai_md_map, layout_conversion_retiling_and_transpose) {
+TEST_CASE("iai-md-map.layout-conversion-retiling-and-transpose", "[iai-md-map]") {
   // 1. Non-square affine transpose (37 x 53).
   {
     constexpr std::size_t M = 37;
@@ -299,14 +300,14 @@ TEST(iai_md_map, layout_conversion_retiling_and_transpose) {
         src[i, j] = static_cast<double>(i * 100 + j);
       }
     }
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<J, I>(dst), iai::in<I, J>(src)),
-      iai::detail::md_map_path::blocked_conversion
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<J, I>(dst), iai::in<I, J>(src))
+      == iai::detail::md_map_path::blocked_conversion
     );
-    iai::md_map(iai::out<J, I>(dst), iai::in<I, J>(src), [](double x) -> double { return x * 3.0 + 1.0; });
+    iai::md_map(iai::out<J, I>(dst), iai::in<I, J>(src), [](double x) { return x * 3.0 + 1.0; });
     for (std::size_t i = 0; i < M; ++i) {
       for (std::size_t j = 0; j < N; ++j) {
-        EXPECT_DOUBLE_EQ((dst[j, i]), (src[i, j] * 3.0 + 1.0));
+        CHECK_THAT((dst[j, i]), Catch::Matchers::WithinULP((src[i, j] * 3.0 + 1.0), 4));
       }
     }
   }
@@ -324,14 +325,14 @@ TEST(iai_md_map, layout_conversion_retiling_and_transpose) {
         src[i, j] = static_cast<double>(i * 31 + j * 7);
       }
     }
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(dst), iai::in<I, J>(src)),
-      iai::detail::md_map_path::blocked_conversion
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(dst), iai::in<I, J>(src))
+      == iai::detail::md_map_path::blocked_conversion
     );
-    iai::md_map(iai::out<I, J>(dst), iai::in<I, J>(src), [](double x) -> double { return -x; });
+    iai::md_map(iai::out<I, J>(dst), iai::in<I, J>(src), [](double x) { return -x; });
     for (std::size_t i = 0; i < M; ++i) {
       for (std::size_t j = 0; j < N; ++j) {
-        EXPECT_DOUBLE_EQ((dst[i, j]), (-src[i, j]));
+        CHECK_THAT((dst[i, j]), Catch::Matchers::WithinULP((-src[i, j]), 4));
       }
     }
   }
@@ -365,42 +366,42 @@ TEST(iai_md_map, layout_conversion_retiling_and_transpose) {
       }
     }
     // layout_right -> layout_rtr<8, 8> (matching unit-stride J axis -> tiled_aligned).
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(rtr_v), iai::in<I, J>(row_v)),
-      iai::detail::md_map_path::tiled_aligned
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(rtr_v), iai::in<I, J>(row_v))
+      == iai::detail::md_map_path::tiled_aligned
     );
-    iai::md_map(iai::out<I, J>(rtr_v), iai::in<I, J>(row_v), [](double x) -> double { return x + 2.0; });
+    iai::md_map(iai::out<I, J>(rtr_v), iai::in<I, J>(row_v), [](double x) { return x + 2.0; });
 
     // layout_rtr<8, 8> -> layout_rtl<8, 8> (transposed inner axis -> blocked_conversion).
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(rtl_v), iai::in<I, J>(rtr_v)),
-      iai::detail::md_map_path::blocked_conversion
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(rtl_v), iai::in<I, J>(rtr_v))
+      == iai::detail::md_map_path::blocked_conversion
     );
-    iai::md_map(iai::out<I, J>(rtl_v), iai::in<I, J>(rtr_v), [](double x) -> double { return x * 2.0; });
+    iai::md_map(iai::out<I, J>(rtl_v), iai::in<I, J>(rtr_v), [](double x) { return x * 2.0; });
 
     // layout_rtl<8, 8> -> layout_left (blocked_conversion).
-    iai::md_map(iai::out<I, J>(col_v), iai::in<I, J>(rtl_v), [](double x) -> double { return x - 1.0; });
+    iai::md_map(iai::out<I, J>(col_v), iai::in<I, J>(rtl_v), [](double x) { return x - 1.0; });
 
     // Tiled transpose: rtr_v(I, J) -> tr_v(J, I).
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<J, I>(tr_v), iai::in<I, J>(rtr_v)),
-      iai::detail::md_map_path::blocked_conversion
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<J, I>(tr_v), iai::in<I, J>(rtr_v))
+      == iai::detail::md_map_path::blocked_conversion
     );
-    iai::md_map(iai::out<J, I>(tr_v), iai::in<I, J>(rtr_v), [](double x) -> double { return x; });
+    iai::md_map(iai::out<J, I>(tr_v), iai::in<I, J>(rtr_v), [](double x) { return x; });
 
     for (std::size_t i = 0; i < M; ++i) {
       for (std::size_t j = 0; j < N; ++j) {
         const double expected_rtr = row_v[i, j] + 2.0;
-        EXPECT_DOUBLE_EQ((rtr_v[i, j]), expected_rtr);
-        EXPECT_DOUBLE_EQ((rtl_v[i, j]), expected_rtr * 2.0);
-        EXPECT_DOUBLE_EQ((col_v[i, j]), expected_rtr * 2.0 - 1.0);
-        EXPECT_DOUBLE_EQ((tr_v[j, i]), expected_rtr);
+        CHECK_THAT((rtr_v[i, j]), Catch::Matchers::WithinULP(expected_rtr, 4));
+        CHECK_THAT((rtl_v[i, j]), Catch::Matchers::WithinULP(expected_rtr * 2.0, 4));
+        CHECK_THAT((col_v[i, j]), Catch::Matchers::WithinULP(expected_rtr * 2.0 - 1.0, 4));
+        CHECK_THAT((tr_v[j, i]), Catch::Matchers::WithinULP(expected_rtr, 4));
       }
     }
   }
 }
 
-TEST(iai_md_map, rank3_and_non_zero_axes_and_strided) {
+TEST_CASE("iai-md-map.rank3-and-non-zero-axes-and-strided", "[iai-md-map]") {
   constexpr std::size_t B  = 2;
   constexpr std::size_t X  = 5;
   constexpr std::size_t Y  = 9;
@@ -426,13 +427,13 @@ TEST(iai_md_map, rank3_and_non_zero_axes_and_strided) {
     }
   }
 
-  iai::md_map(iai::out<B, X, Y>(out_v), iai::in<B, X, Y>(in_v), iai::in<B>(bias_v), [](double v, double bi) -> double {
+  iai::md_map(iai::out<B, X, Y>(out_v), iai::in<B, X, Y>(in_v), iai::in<B>(bias_v), [](double v, double bi) {
     return v + bi;
   });
   for (std::size_t b = 0; b < NB; ++b) {
     for (std::size_t x = 0; x < NX; ++x) {
       for (std::size_t y = 0; y < NY; ++y) {
-        EXPECT_DOUBLE_EQ((out_v[b, x, y]), (in_v[b, x, y] + bias_v[b]));
+        CHECK_THAT((out_v[b, x, y]), Catch::Matchers::WithinULP((in_v[b, x, y] + bias_v[b]), 4));
       }
     }
   }
@@ -449,18 +450,18 @@ TEST(iai_md_map, rank3_and_non_zero_axes_and_strided) {
   );
   const std::mdspan<double, std::dextents<std::size_t, 1>, std::layout_stride> sv_in(s_in.data(), map1);
   const std::mdspan<double, std::dextents<std::size_t, 1>, std::layout_stride> sv_out(s_out.data(), map1);
-  EXPECT_EQ(
-    iai::detail::inspect_md_map_path(iai::out<I>(sv_out), iai::in<I>(sv_in)),
-    iai::detail::md_map_path::affine_strided
+  CHECK(
+    iai::detail::inspect_md_map_path(iai::out<I>(sv_out), iai::in<I>(sv_in))
+    == iai::detail::md_map_path::affine_strided
   );
-  iai::md_map(iai::out<I>(sv_out), iai::in<I>(sv_in), [](double x) -> double { return x * 4.0; });
+  iai::md_map(iai::out<I>(sv_out), iai::in<I>(sv_in), [](double x) { return x * 4.0; });
   for (std::size_t idx = 0; idx < 10; ++idx) {
-    EXPECT_DOUBLE_EQ(sv_out[idx], sv_in[idx] * 4.0);
-    EXPECT_DOUBLE_EQ(s_out[2 * idx + 1], -1.0);
+    CHECK_THAT(sv_out[idx], Catch::Matchers::WithinULP(sv_in[idx] * 4.0, 4));
+    CHECK_THAT(s_out[2 * idx + 1], Catch::Matchers::WithinULP(-1.0, 4));
   }
 }
 
-TEST(iai_md_map, custom_layout_custom_accessor_non_default_and_empty) {
+TEST_CASE("iai-md-map.custom-layout-custom-accessor-non-default-and-empty", "[iai-md-map]") {
   // 1. Custom layout -> direct_fallback + non-default-constructible value type.
   {
     std::vector<NonDefaultValue> src_buf(12, NonDefaultValue{0});
@@ -472,16 +473,16 @@ TEST(iai_md_map, custom_layout_custom_accessor_non_default_and_empty) {
     const std::mdspan<NonDefaultValue, std::dextents<std::size_t, 2>, CustomRowMajorLayout> src(src_buf.data(), map);
     const std::mdspan<NonDefaultValue, std::dextents<std::size_t, 2>, CustomRowMajorLayout> dst(dst_buf.data(), map);
 
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(dst), iai::in<I, J>(src)),
-      iai::detail::md_map_path::direct_fallback
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(dst), iai::in<I, J>(src))
+      == iai::detail::md_map_path::direct_fallback
     );
-    iai::md_map(iai::out<I, J>(dst), iai::in<I, J>(src), [](const NonDefaultValue& x) -> NonDefaultValue {
+    iai::md_map(iai::out<I, J>(dst), iai::in<I, J>(src), [](const NonDefaultValue& x) {
       return NonDefaultValue{x.value() * 10};
     });
     for (std::size_t i = 0; i < 3; ++i) {
       for (std::size_t j = 0; j < 4; ++j) {
-        EXPECT_EQ((dst[i, j].value()), (src[i, j].value() * 10));
+        CHECK((dst[i, j].value()) == (src[i, j].value() * 10));
       }
     }
   }
@@ -499,11 +500,11 @@ TEST(iai_md_map, custom_layout_custom_accessor_non_default_and_empty) {
       A(a_buf.data(), map, CountingAccessor<double>{&in_reads});
     const std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<4, 4>, CountingAccessor<double>>
       C(c_buf.data(), map, CountingAccessor<double>{&out_writes});
-    iai::md_map(iai::out<I, J>(C), iai::in<I, J>(A), [](double x) -> double { return x + 5.0; });
-    EXPECT_EQ(in_reads.load(), 16U);
-    EXPECT_EQ(out_writes.load(), 16U);
+    iai::md_map(iai::out<I, J>(C), iai::in<I, J>(A), [](double x) { return x + 5.0; });
+    CHECK(in_reads.load() == 16U);
+    CHECK(out_writes.load() == 16U);
     for (double v : c_buf) {
-      EXPECT_DOUBLE_EQ(v, 7.0);
+      CHECK_THAT(v, Catch::Matchers::WithinULP(7.0, 4));
     }
   }
 
@@ -511,15 +512,15 @@ TEST(iai_md_map, custom_layout_custom_accessor_non_default_and_empty) {
   {
     const std::mdspan<double, std::dextents<std::size_t, 2>> empty_a(nullptr, 0, 8);
     const std::mdspan<double, std::dextents<std::size_t, 2>> empty_c(nullptr, 0, 8);
-    iai::md_map(iai::out<I, J>(empty_c), iai::in<I, J>(empty_a), [](double x) -> double { return x; });
+    iai::md_map(iai::out<I, J>(empty_c), iai::in<I, J>(empty_a), [](double x) { return x; });
     const std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<4, 4>> empty_ta(nullptr, 0, 8);
     const std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<4, 4>> empty_tc(nullptr, 0, 8);
-    iai::md_map(iai::out<I, J>(empty_tc), iai::in<I, J>(empty_ta), [](double x) -> double { return x; });
+    iai::md_map(iai::out<I, J>(empty_tc), iai::in<I, J>(empty_ta), [](double x) { return x; });
   }
 }
 
 #if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
-TEST(iai_md_map, submdspan_aligned_unaligned_and_strided) {
+TEST_CASE("iai-md-map.submdspan-aligned-unaligned-and-strided", "[iai-md-map]") {
   constexpr std::size_t M = 16;
   constexpr std::size_t N = 16;
   using TSpan             = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<4, 4>>;
@@ -539,17 +540,17 @@ TEST(iai_md_map, submdspan_aligned_unaligned_and_strided) {
       = std::submdspan(A, std::pair<std::size_t, std::size_t>{1, 15}, std::pair<std::size_t, std::size_t>{1, 15});
     auto subC
       = std::submdspan(C, std::pair<std::size_t, std::size_t>{1, 15}, std::pair<std::size_t, std::size_t>{1, 15});
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(subC), iai::in<I, J>(subA)),
-      iai::detail::md_map_path::tiled_aligned
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(subC), iai::in<I, J>(subA))
+      == iai::detail::md_map_path::tiled_aligned
     );
-    iai::md_map(iai::out<I, J>(subC), iai::in<I, J>(subA), [](double x) -> double { return x + 1.5; });
+    iai::md_map(iai::out<I, J>(subC), iai::in<I, J>(subA), [](double x) { return x + 1.5; });
     for (std::size_t i = 0; i < M; ++i) {
       for (std::size_t j = 0; j < N; ++j) {
         if (i >= 1 && i < 15 && j >= 1 && j < 15) {
-          EXPECT_DOUBLE_EQ((C[i, j]), (A[i, j] + 1.5));
+          CHECK_THAT((C[i, j]), Catch::Matchers::WithinULP((A[i, j] + 1.5), 4));
         } else {
-          EXPECT_DOUBLE_EQ((C[i, j]), -99.0);
+          CHECK_THAT((C[i, j]), Catch::Matchers::WithinULP(-99.0, 4));
         }
       }
     }
@@ -562,14 +563,14 @@ TEST(iai_md_map, submdspan_aligned_unaligned_and_strided) {
       = std::submdspan(A, std::pair<std::size_t, std::size_t>{1, 13}, std::pair<std::size_t, std::size_t>{2, 14});
     auto subC
       = std::submdspan(C, std::pair<std::size_t, std::size_t>{2, 14}, std::pair<std::size_t, std::size_t>{1, 13});
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(subC), iai::in<I, J>(subA)),
-      iai::detail::md_map_path::blocked_conversion
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(subC), iai::in<I, J>(subA))
+      == iai::detail::md_map_path::blocked_conversion
     );
-    iai::md_map(iai::out<I, J>(subC), iai::in<I, J>(subA), [](double x) -> double { return x * 2.0; });
+    iai::md_map(iai::out<I, J>(subC), iai::in<I, J>(subA), [](double x) { return x * 2.0; });
     for (std::size_t i = 0; i < 12; ++i) {
       for (std::size_t j = 0; j < 12; ++j) {
-        EXPECT_DOUBLE_EQ((subC[i, j]), (subA[i, j] * 2.0));
+        CHECK_THAT((subC[i, j]), Catch::Matchers::WithinULP((subA[i, j] * 2.0), 4));
       }
     }
   }
@@ -580,14 +581,14 @@ TEST(iai_md_map, submdspan_aligned_unaligned_and_strided) {
       = std::submdspan(A, std::pair<std::size_t, std::size_t>{4, 8}, std::pair<std::size_t, std::size_t>{8, 12});
     auto tileC
       = std::submdspan(C, std::pair<std::size_t, std::size_t>{4, 8}, std::pair<std::size_t, std::size_t>{8, 12});
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(tileC), iai::in<I, J>(tileA)),
-      iai::detail::md_map_path::flat_dense
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(tileC), iai::in<I, J>(tileA))
+      == iai::detail::md_map_path::flat_dense
     );
-    iai::md_map(iai::out<I, J>(tileC), iai::in<I, J>(tileA), [](double x) -> double { return x - 5.0; });
+    iai::md_map(iai::out<I, J>(tileC), iai::in<I, J>(tileA), [](double x) { return x - 5.0; });
     for (std::size_t i = 0; i < 4; ++i) {
       for (std::size_t j = 0; j < 4; ++j) {
-        EXPECT_DOUBLE_EQ((tileC[i, j]), (tileA[i, j] - 5.0));
+        CHECK_THAT((tileC[i, j]), Catch::Matchers::WithinULP((tileA[i, j] - 5.0), 4));
       }
     }
 
@@ -595,14 +596,14 @@ TEST(iai_md_map, submdspan_aligned_unaligned_and_strided) {
       = std::submdspan(A, std::pair<std::size_t, std::size_t>{4, 8}, std::pair<std::size_t, std::size_t>{8, 11});
     auto partC
       = std::submdspan(C, std::pair<std::size_t, std::size_t>{4, 8}, std::pair<std::size_t, std::size_t>{8, 11});
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(partC), iai::in<I, J>(partA)),
-      iai::detail::md_map_path::affine_strided
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(partC), iai::in<I, J>(partA))
+      == iai::detail::md_map_path::affine_strided
     );
-    iai::md_map(iai::out<I, J>(partC), iai::in<I, J>(partA), [](double x) -> double { return x - 2.0; });
+    iai::md_map(iai::out<I, J>(partC), iai::in<I, J>(partA), [](double x) { return x - 2.0; });
     for (std::size_t i = 0; i < 4; ++i) {
       for (std::size_t j = 0; j < 3; ++j) {
-        EXPECT_DOUBLE_EQ((partC[i, j]), (partA[i, j] - 2.0));
+        CHECK_THAT((partC[i, j]), Catch::Matchers::WithinULP((partA[i, j] - 2.0), 4));
       }
     }
   }
@@ -620,14 +621,14 @@ TEST(iai_md_map, submdspan_aligned_unaligned_and_strided) {
       std::range_slice<std::size_t, std::size_t, std::size_t>{0, 16, 2},
       std::range_slice<std::size_t, std::size_t, std::size_t>{0, 16, 2}
     );
-    EXPECT_EQ(
-      iai::detail::inspect_md_map_path(iai::out<I, J>(stridedC), iai::in<I, J>(stridedA)),
-      iai::detail::md_map_path::direct_fallback
+    CHECK(
+      iai::detail::inspect_md_map_path(iai::out<I, J>(stridedC), iai::in<I, J>(stridedA))
+      == iai::detail::md_map_path::direct_fallback
     );
-    iai::md_map(iai::out<I, J>(stridedC), iai::in<I, J>(stridedA), [](double x) -> double { return x + 3.0; });
+    iai::md_map(iai::out<I, J>(stridedC), iai::in<I, J>(stridedA), [](double x) { return x + 3.0; });
     for (std::size_t i = 0; i < 8; ++i) {
       for (std::size_t j = 0; j < 8; ++j) {
-        EXPECT_DOUBLE_EQ((stridedC[i, j]), (stridedA[i, j] + 3.0));
+        CHECK_THAT((stridedC[i, j]), Catch::Matchers::WithinULP((stridedA[i, j] + 3.0), 4));
       }
     }
   }

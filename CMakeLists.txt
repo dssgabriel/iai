@@ -138,10 +138,18 @@ install(PACKAGE_INFO iai EXPORT iai-targets)
 
 if(IAI_BUILD_TESTS)
   enable_testing()
-  FetchContent_Declare(googletest GIT_REPOSITORY https://github.com/google/googletest.git GIT_TAG v1.16.0)
-  # Prevent GTest from getting installed along with the library
-  set(INSTALL_GTEST OFF)
-  FetchContent_MakeAvailable(googletest)
+  find_package(Catch2 3 CONFIG QUIET)
+  if(NOT Catch2_FOUND)
+    message(STATUS "Catch2 v3 not found. Fetching Catch2 v3.16.1. Install Catch2 v3 locally to skip this download.")
+    FetchContent_Declare(
+      Catch2
+      SYSTEM
+      EXCLUDE_FROM_ALL
+      GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+      GIT_TAG 08092139210881f01a34e60c5f2fd6afa0ea4024 # v3.16.1
+    )
+    FetchContent_MakeAvailable(Catch2)
+  endif()
   add_subdirectory(tests/layout_tiled)
 endif()
 

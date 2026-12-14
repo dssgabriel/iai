@@ -7,7 +7,7 @@ execution primitives (`iai`).
 
 - `include/layout_tiled/` — Tiled `mdspan` layouts (`layout_{right,left}_tiled_{right,left}`, `layout_tiled_strided`, `submdspan_mapping`).
 - `include/iai/` — Layout-aware execution (`md_reduce`, `stencil`, storage tuning) built on `layout_tiled`.
-- `tests/layout_tiled/` — GoogleTest suite for both `layout_tiled` and `iai`.
+- `tests/layout_tiled/` — Catch2 suite for both `layout_tiled` and `iai`.
 - `tests/layout_tiled/doc_examples.test.cpp` — CTest-backed documentation examples.
 - `benchmarks/` — Microbenchmarks (`gemm`, `gemv`, `tensor_contraction`, `stencil_2d`, `stencil_3d`) and recorded performance reports (`benchmarks/reports/`).
 - `docs/src/` — User-facing API guides (`docs/src/README.md`).
@@ -62,6 +62,9 @@ ctest --test-dir build -C Debug --output-on-failure
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
+
+CTest discovers Catch2 cases. Filter by name with `ctest --test-dir build -C Debug -R iai-stencil`.
+For a single layout section, run `./build/tests/layout_tiled/Debug/layout_tiled.tests.layouts '[layouts]' -c stride`.
 
 Key CMake options:
 

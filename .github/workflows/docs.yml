@@ -2,7 +2,7 @@ name: Documentation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [ "main", "stack/**" ]
     paths: &docs_paths
       - 'docs/**'
       - 'design/**'

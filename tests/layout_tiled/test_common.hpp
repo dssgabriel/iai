@@ -17,7 +17,11 @@
 #include <mdspan>
 #endif
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
+#include <layout_tiled/layout_ltl.hpp>
+#include <layout_tiled/layout_ltr.hpp>
+#include <layout_tiled/layout_rtl.hpp>
+#include <layout_tiled/layout_rtr.hpp>
 
 // --- Types for testing operator() convertibility constraints ---
 
@@ -109,8 +113,16 @@ struct OffsetCoordinates {
   std::array<size_t, Rank> indices;
 };
 
-template <bool OuterLeft, bool InnerLeft, size_t... TileExtents>
+template <template <size_t...> class Layout>
+constexpr bool inner_left_v
+  = std::same_as<Layout<1>, layout_tiled::layout_ltl<1>> || std::same_as<Layout<1>, layout_tiled::layout_rtl<1>>;
+
+template <template <size_t...> class Layout, size_t... TileExtents>
 constexpr auto tiled_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
+  using policy              = Layout<TileExtents...>;
+  constexpr bool outer_left = std::same_as<policy, layout_tiled::layout_ltl<TileExtents...>>
+                              || std::same_as<policy, layout_tiled::layout_ltr<TileExtents...>>;
+  constexpr bool inner_left  = inner_left_v<Layout>;
   const auto& [extents, idx] = coordinates;
   constexpr size_t R         = sizeof...(TileExtents);
   constexpr auto textent     = std::array<size_t, R>{TileExtents...};
@@ -121,8 +133,8 @@ constexpr auto tiled_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coo
   size_t inner_stride = 1;
   size_t tile_size    = 1;
   for (size_t step = 0; step < R; ++step) {
-    const size_t oi = OuterLeft ? step : (R - 1 - step);
-    const size_t ii = InnerLeft ? step : (R - 1 - step);
+    const size_t oi = outer_left ? step : (R - 1 - step);
+    const size_t ii = inner_left ? step : (R - 1 - step);
     outer_offset += (idx[oi] / textent[oi]) * outer_stride;
     outer_stride *= extents[oi] / textent[oi];
     inner_offset += (idx[ii] % textent[ii]) * inner_stride;
@@ -130,26 +142,6 @@ constexpr auto tiled_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coo
     tile_size *= textent[step];
   }
   return outer_offset * tile_size + inner_offset;
-}
-
-template <size_t... TileExtents>
-constexpr auto ltl_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
-  return tiled_offset<true, true, TileExtents...>(coordinates);
-}
-
-template <size_t... TileExtents>
-constexpr auto ltr_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
-  return tiled_offset<true, false, TileExtents...>(coordinates);
-}
-
-template <size_t... TileExtents>
-constexpr auto rtl_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
-  return tiled_offset<false, true, TileExtents...>(coordinates);
-}
-
-template <size_t... TileExtents>
-constexpr auto rtr_offset(const OffsetCoordinates<sizeof...(TileExtents)>& coordinates) -> size_t {
-  return tiled_offset<false, false, TileExtents...>(coordinates);
 }
 
 // --- Shared base-layout checks ---
@@ -167,7 +159,7 @@ constexpr auto base_mapping_is_constexpr() -> bool {
 }
 
 template <class Layout>
-void check_mdspan_end_to_end() {
+auto check_mdspan_end_to_end() -> void {
   using extents_t = std::dextents<int, 2>;
   using mapping_t = typename Layout::template mapping<extents_t>;
   using mdspan_t  = std::mdspan<int, extents_t, Layout>;
@@ -180,24 +172,24 @@ void check_mdspan_end_to_end() {
   for (int i = 0; i < view.extent(0); ++i) {
     for (int j = 0; j < view.extent(1); ++j) {
       const int offset = mapping(IntType(i), IntType(j));
-      ASSERT_GE(offset, 0);
-      ASSERT_LT(static_cast<size_t>(offset), storage.size());
-      EXPECT_FALSE(seen[static_cast<size_t>(offset)]);
+      REQUIRE(offset >= 0);
+      REQUIRE(static_cast<size_t>(offset) < storage.size());
+      CHECK_FALSE(seen[static_cast<size_t>(offset)]);
       seen[static_cast<size_t>(offset)] = true;
 
       storage[static_cast<size_t>(offset)] = 1000 + i * view.extent(1) + j;
-      EXPECT_EQ(&(view[i, j]), storage.data() + offset);
-      EXPECT_EQ((view[i, j]), 1000 + i * view.extent(1) + j);
+      CHECK(&(view[i, j]) == storage.data() + offset);
+      CHECK((view[i, j]) == 1000 + i * view.extent(1) + j);
     }
   }
 
   for (const bool visited : seen) {
-    EXPECT_TRUE(visited);
+    CHECK(visited);
   }
 }
 
 template <class Layout>
-void check_mapping_conversions() {
+auto check_mapping_conversions() -> void {
   using dynamic_extents_t      = std::dextents<int, 2>;
   using long_extents_t         = std::dextents<std::int64_t, 2>;
   using static_extents_t       = std::extents<int, 4, 6>;
@@ -225,13 +217,13 @@ void check_mapping_conversions() {
   const long_mapping_t long_mapping(long_extents_t(4, 6));
   const dynamic_mapping_t narrowed_mapping(long_mapping);
 
-  EXPECT_EQ(dynamic_mapping.extents(), dynamic_extents_t(4, 6));
-  EXPECT_EQ(mixed_mapping.extents(), mixed_extents_t(6));
-  EXPECT_EQ(static_from_dynamic.extents(), static_extents_t());
-  EXPECT_EQ(narrowed_mapping.extents(), dynamic_extents_t(4, 6));
-  EXPECT_EQ(dynamic_mapping, static_mapping);
-  EXPECT_EQ(static_mapping, dynamic_mapping);
-  EXPECT_EQ(narrowed_mapping(3, 5), long_mapping(3, 5));
+  CHECK(dynamic_mapping.extents() == dynamic_extents_t(4, 6));
+  CHECK(mixed_mapping.extents() == mixed_extents_t(6));
+  CHECK(static_from_dynamic.extents() == static_extents_t());
+  CHECK(narrowed_mapping.extents() == dynamic_extents_t(4, 6));
+  CHECK(dynamic_mapping == static_mapping);
+  CHECK(static_mapping == dynamic_mapping);
+  CHECK(narrowed_mapping(3, 5) == long_mapping(3, 5));
 }
 
 #endif // INCLUDED_LAYOUT_TILED_TESTS_COMMON

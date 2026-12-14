@@ -7,7 +7,8 @@
 #else
 #include <mdspan>
 #endif
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <iai/stencil.hpp>
 #include <vector>
 
@@ -59,7 +60,7 @@ constexpr auto taps = iai::neighborhood<0, 1, 2>(
 );
 
 template <class Layout, class T>
-void check_block_execution() {
+auto check_block_execution() -> void {
   using view   = std::mdspan<T, std::dextents<std::size_t, 3>, Layout>;
   using points = decltype(taps);
   static_assert(iai::detail::stencil_microtile_eligible<view, view, points>());
@@ -74,21 +75,21 @@ void check_block_execution() {
       }
     }
   }
-  auto nonlinear = [](auto values) -> auto {
+  auto nonlinear = [](auto values) {
     return values[0] + values[1] * values[3] - values[2] + values[3] * T{3};
   };
   // Explicitly assert the backend accepts a clipped first/last physical tile.
   const iai::detail::stencil_box<3> box{{1, 1, 0}, {11, 14, 11}};
-  auto raw = [&](auto values) -> T {
+  auto raw = [&](auto values) {
     return nonlinear(values);
   };
-  ASSERT_TRUE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(taps)>(input)));
+  REQUIRE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(taps)>(input)));
   const auto prepared = iai::detail::inspect_stencil_microtile_work_plan(output, input, taps, box, 1);
   for (auto value : b) {
-    EXPECT_EQ(value, T{-77});
+    CHECK(value == T{-77});
   }
   iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, taps, raw}, prepared);
-  auto check = [&](T bias) -> auto {
+  auto check = [&](T bias) {
     for (std::size_t i = 0; i < 12; ++i) {
       for (std::size_t j = 0; j < 16; ++j) {
         for (std::size_t k = 0; k < 12; ++k) {
@@ -101,28 +102,28 @@ void check_block_execution() {
           // Native vector contraction can round the nonlinear expression
           // differently from the scalar oracle.
           if constexpr (std::same_as<T, float>) {
-            EXPECT_FLOAT_EQ((output[i, j, k]), expected);
+            CHECK_THAT((output[i, j, k]), Catch::Matchers::WithinULP(expected, 4));
           } else {
-            EXPECT_DOUBLE_EQ((output[i, j, k]), expected);
+            CHECK_THAT((output[i, j, k]), Catch::Matchers::WithinULP(expected, 4));
           }
         }
       }
     }
   };
   check(T{0});
-  iai::stencil<taps>(iai::out<0, 1, 2>(output), iai::in<0, 1, 2>(input), [&](auto values) -> T {
+  iai::stencil<taps>(iai::out<0, 1, 2>(output), iai::in<0, 1, 2>(input), [&](auto values) {
     return T{7} + nonlinear(values);
   });
   check(T{7});
 }
-TEST(StencilMicrotile, BlockOrdersCallbacksAndClippedLanes) {
+TEST_CASE("stencil-microtile.block-orders-callbacks-and-clipped-lanes", "[stencil-microtile]") {
   check_block_execution<layout_tiled::layout_ltl<2, 4, 2>, double>();
   check_block_execution<layout_tiled::layout_ltr<2, 4, 2>, float>();
   check_block_execution<layout_tiled::layout_rtl<2, 4, 2>, double>();
   check_block_execution<layout_tiled::layout_rtr<2, 4, 2>, float>();
 }
 template <class Layout, std::size_t Phase = 0>
-void check_source_transition() {
+auto check_source_transition() -> void {
   using view           = std::mdspan<double, std::dextents<std::size_t, 3>, Layout>;
   constexpr auto p     = iai::neighborhood<0, 1, 2>(iai::offsets<
                                                     iai::offset<-4, 0, -4>,
@@ -183,17 +184,17 @@ void check_source_transition() {
     for (std::size_t i = 0; i < plan.count; ++i) {
       position[plan.transition_order[i]] = i;
     }
-    [&]<std::size_t... H>(std::index_sequence<H...>) -> auto {
+    [&]<std::size_t... H>(std::index_sequence<H...>) {
       (
-        [&] -> auto {
+        [&] {
           constexpr auto& local_plan = iai::detail::static_stencil_fragment_plan<view, decltype(p), Phase>;
           constexpr auto h           = H;
           if constexpr (local_plan.slot[h] < local_plan.reused) {
             constexpr auto S        = local_plan.slot[h];
             constexpr auto incoming = local_plan.reuse_from[h];
             if constexpr (incoming < local_plan.count) {
-              EXPECT_LT(position[h], position[incoming]);
-              EXPECT_EQ(cache[S], previous[local_plan.slot[incoming]]);
+              CHECK(position[h] < position[incoming]);
+              CHECK(cache[S] == previous[local_plan.slot[incoming]]);
             } else {
               std::array<double, local_plan.width> fresh{};
               iai::detail::stencil_fragment_load_chunk<Phase, local_plan.width, h, view, decltype(p)>(
@@ -202,7 +203,7 @@ void check_source_transition() {
                 strides,
                 fresh
               );
-              EXPECT_EQ(cache[S], fresh);
+              CHECK(cache[S] == fresh);
             }
           }
         }(),
@@ -212,7 +213,7 @@ void check_source_transition() {
     base += strides[axis];
   }
 }
-TEST(StencilMicrotile, PersistentSourcesAndDependencyOrder) {
+TEST_CASE("stencil-microtile.persistent-sources-and-dependency-order", "[stencil-microtile]") {
   check_source_transition<layout_tiled::layout_ltl<2, 4, 2>>();
   check_source_transition<layout_tiled::layout_ltr<2, 4, 2>>();
   check_source_transition<layout_tiled::layout_rtl<2, 4, 2>>();
@@ -222,9 +223,9 @@ TEST(StencilMicrotile, PersistentSourcesAndDependencyOrder) {
   check_source_transition<layout_tiled::layout_rtl<2, 4, 2>, 1>();
   check_source_transition<layout_tiled::layout_rtr<2, 4, 2>, 1>();
 }
-TEST(StencilMicrotile, HalfRegisterBudgetReloadsUnselectedSources) {
+TEST_CASE("stencil-microtile.half-register-budget-reloads-unselected-sources", "[stencil-microtile]") {
   using view       = std::mdspan<double, std::dextents<std::size_t, 1>, layout_tiled::layout_rtr<4>>;
-  constexpr auto p = []<std::size_t... I>(std::index_sequence<I...>) -> auto {
+  constexpr auto p = []<std::size_t... I>(std::index_sequence<I...>) {
     return iai::neighborhood<0>(iai::offsets<iai::offset<(static_cast<std::ptrdiff_t>(I) - 9) * 4>...>);
   }(std::make_index_sequence<19>{});
   // Explicit width also exercises conservative SSE budgeting of source chunks
@@ -260,9 +261,9 @@ TEST(StencilMicrotile, HalfRegisterBudgetReloadsUnselectedSources) {
   );
   // Current selected groups retain their initial representations; fresh groups
   // observe poisoned storage through the compact per-batch packet.
-  [&]<std::size_t... L>(std::index_sequence<L...>) -> auto {
+  [&]<std::size_t... L>(std::index_sequence<L...>) {
     (
-      [&] -> void {
+      [&] {
         constexpr auto& local_plan = iai::detail::static_stencil_fragment_plan<view, decltype(p), 0, 4>;
         const auto values          = iai::detail::stencil_fragment_neighbors<0, 4, L, view, decltype(p)>(
           cache,
@@ -272,7 +273,7 @@ TEST(StencilMicrotile, HalfRegisterBudgetReloadsUnselectedSources) {
         for (std::size_t point = 0; point < values.size(); ++point) {
           const double expected = source[4 * point + L]
                                   - (local_plan.reuse_from[local_plan.group[point][L]] < local_plan.count ? 10000 : 0);
-          EXPECT_EQ(values[point], expected);
+          CHECK(values[point] == expected);
         }
       }(),
       ...
@@ -283,20 +284,20 @@ TEST(StencilMicrotile, HalfRegisterBudgetReloadsUnselectedSources) {
     packet,
     std::make_index_sequence<plan.count>{}
   );
-  [&]<std::size_t... H>(std::index_sequence<H...>) -> auto {
+  [&]<std::size_t... H>(std::index_sequence<H...>) {
     (
-      [&] -> void {
+      [&] {
         constexpr auto& local_plan = iai::detail::static_stencil_fragment_plan<view, decltype(p), 0, 4>;
         constexpr auto h           = H;
         if constexpr (local_plan.slot[h] < local_plan.reused) {
           constexpr auto S        = local_plan.slot[h];
           constexpr auto incoming = local_plan.reuse_from[h];
           if constexpr (incoming < local_plan.count) {
-            EXPECT_EQ(cache[S], previous[local_plan.slot[incoming]]);
+            CHECK(cache[S] == previous[local_plan.slot[incoming]]);
           } else {
             std::array<double, 4> fresh{};
             iai::detail::stencil_fragment_load_chunk<0, 4, h, view, decltype(p)>(source.data(), 36, strides, fresh);
-            EXPECT_EQ(cache[S], fresh);
+            CHECK(cache[S] == fresh);
           }
         }
       }(),
@@ -305,7 +306,7 @@ TEST(StencilMicrotile, HalfRegisterBudgetReloadsUnselectedSources) {
   }(std::make_index_sequence<plan.count>{});
 }
 template <class Layout, class T, std::size_t Phase>
-void check_short_fragment_taps() {
+auto check_short_fragment_taps() -> void {
   using view           = std::mdspan<T, std::dextents<std::size_t, 2>, Layout>;
   constexpr auto p     = iai::neighborhood<0, 1>(iai::offsets<
                                                  iai::offset<0, 0>,
@@ -342,9 +343,9 @@ void check_short_fragment_taps() {
     fresh,
     std::make_index_sequence<plan.count>{}
   );
-  [&]<std::size_t... L>(std::index_sequence<L...>) -> auto {
+  [&]<std::size_t... L>(std::index_sequence<L...>) {
     (
-      [&] -> auto {
+      [&] {
         const auto values = iai::detail::stencil_fragment_neighbors<Phase, 3, L, view, decltype(p)>(
           cache,
           fresh,
@@ -363,24 +364,24 @@ void check_short_fragment_taps() {
                 input[i, j + 1],
                 input[i - 1, j]
               };
-              EXPECT_EQ(values, expected);
+              CHECK(values == expected);
               found = true;
             }
           }
         }
-        EXPECT_TRUE(found);
+        CHECK(found);
       }(),
       ...
     );
   }(std::make_index_sequence<plan.lanes>{});
 }
 template <class Layout, class T>
-void check_short_fragment_phases() {
+auto check_short_fragment_phases() -> void {
   check_short_fragment_taps<Layout, T, 0>();
   check_short_fragment_taps<Layout, T, 1>();
   check_short_fragment_taps<Layout, T, 2>();
 }
-TEST(StencilMicrotile, ShortChunksAcrossFragmentPhases) {
+TEST_CASE("stencil-microtile.short-chunks-across-fragment-phases", "[stencil-microtile]") {
   check_short_fragment_phases<layout_tiled::layout_ltl<2, 4>, float>();
   check_short_fragment_phases<layout_tiled::layout_ltr<2, 4>, float>();
   check_short_fragment_phases<layout_tiled::layout_rtl<2, 4>, float>();
@@ -391,7 +392,7 @@ TEST(StencilMicrotile, ShortChunksAcrossFragmentPhases) {
   check_short_fragment_phases<layout_tiled::layout_rtr<2, 4>, double>();
 }
 template <class Layout, class T = double, class U = T>
-void check_rank_two_rolling() {
+auto check_rank_two_rolling() -> void {
   using view              = std::mdspan<T, std::dextents<std::size_t, 2>, Layout>;
   using output_view       = std::mdspan<U, std::dextents<std::size_t, 2>, Layout>;
   constexpr auto p        = iai::neighborhood<0, 1>(iai::offsets<
@@ -414,7 +415,7 @@ void check_rank_two_rolling() {
     }
   }
   const iai::detail::stencil_box<2> box{{5, 5}, {27, 29}};
-  auto update = [](auto values) -> U {
+  auto update = [](auto values) {
     return static_cast<U>(values[0] - values[1] + values[2] * values[5] - values[3] + 3 * values[4]);
   };
   const auto work = iai::detail::inspect_stencil_microtile_work_plan(output, input, p, box, 1);
@@ -426,17 +427,17 @@ void check_rank_two_rolling() {
         expected
           = input[i, j] - input[i - 5, j] + input[i + 3, j] * input[i + 3, j] - input[i, j - 5] + 3 * input[i, j + 7];
       }
-      EXPECT_EQ((output[i, j]), expected);
+      CHECK((output[i, j]) == expected);
     }
   }
 }
-TEST(StencilMicrotile, RankTwoGappedAsymmetricAndDuplicateSources) {
+TEST_CASE("stencil-microtile.rank-two-gapped-asymmetric-and-duplicate-sources", "[stencil-microtile]") {
   check_rank_two_rolling<layout_tiled::layout_ltl<2, 4>>();
   check_rank_two_rolling<layout_tiled::layout_ltr<2, 4>>();
   check_rank_two_rolling<layout_tiled::layout_rtl<2, 4>>();
   check_rank_two_rolling<layout_tiled::layout_rtr<2, 4>>();
 }
-TEST(StencilMicrotile, ShortSourceChunksAndMixedOutputWidths) {
+TEST_CASE("stencil-microtile.short-source-chunks-and-mixed-output-widths", "[stencil-microtile]") {
   // One physical allocation ends at the short source chunk. Sanitizers can
   // catch overreads; byte sentinels prove cache padding is left untouched.
   using short_view       = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<3, 3>>;
@@ -456,16 +457,16 @@ TEST(StencilMicrotile, ShortSourceChunksAndMixedOutputWidths) {
     cache[0]
   );
   for (std::size_t l = 0; l < recipe.lanes; ++l) {
-    EXPECT_EQ(cache[0][l], source[phase * width + l]);
+    CHECK(cache[0][l] == source[phase * width + l]);
   }
   const auto bytes = std::bit_cast<std::array<unsigned char, width * sizeof(double)>>(cache[0]);
   for (std::size_t b = recipe.lanes * sizeof(double); b < width * sizeof(double); ++b) {
-    EXPECT_EQ(bytes[b], 0x5a);
+    CHECK(bytes[b] == 0x5a);
   }
   // Execute a zero-reuse span at allocation origin, including its short phase.
   static_assert(recipe.reused == 0);
   std::array<double, 9> destination{};
-  auto copy = [](auto values) -> double {
+  auto copy = [](auto values) {
     return values[0];
   };
   iai::detail::stencil_microtile_full_span_impl<short_view, short_view, decltype(zero)>(
@@ -476,7 +477,7 @@ TEST(StencilMicrotile, ShortSourceChunksAndMixedOutputWidths) {
     strides,
     copy
   );
-  EXPECT_EQ(destination, source);
+  CHECK(destination == source);
   check_rank_two_rolling<layout_tiled::layout_ltl<3, 3>>();
   check_rank_two_rolling<layout_tiled::layout_ltr<3, 3>>();
   check_rank_two_rolling<layout_tiled::layout_rtl<3, 3>>();
@@ -487,7 +488,7 @@ TEST(StencilMicrotile, ShortSourceChunksAndMixedOutputWidths) {
   check_rank_two_rolling<layout_tiled::layout_rtr<3, 3>, float, double>();
 }
 template <class Layout>
-void check_rank_one_execution() {
+auto check_rank_one_execution() -> void {
   using view = std::mdspan<double, std::dextents<std::size_t, 1>, Layout>;
   std::array<double, 24> a{}, b{};
   view input(a.data(), 24), output(b.data(), 24);
@@ -498,7 +499,7 @@ void check_rank_one_execution() {
   static_assert(iai::detail::stencil_microtile_eligible<view, view, decltype(p)>());
   constexpr auto& recipe = iai::detail::static_stencil_fragment_plan<view, decltype(p), 0>;
   static_assert(recipe.valid && recipe.reused > 0);
-  auto update = [](auto values) -> double {
+  auto update = [](auto values) {
     return values[0] + 2 * values[1] - values[2];
   };
   for (auto box :
@@ -506,22 +507,22 @@ void check_rank_one_execution() {
         iai::detail::stencil_box<1>{{3}, {4}},
         iai::detail::stencil_box<1>{{4}, {4}}}) {
     b.fill(-77);
-    ASSERT_TRUE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(p)>(input)));
+    REQUIRE((iai::detail::stencil_complete_microtiles<decltype(input), decltype(p)>(input)));
     const auto prepared = iai::detail::inspect_stencil_microtile_work_plan(output, input, p, box, 1);
     iai::detail::execute_stencil_microtiles(iai::detail::stencil_operation{output, input, p, update}, prepared);
     for (std::size_t i = 0; i < 24; ++i) {
-      EXPECT_EQ(b[i], i >= box.begin[0] && i < box.end[0] ? a[i - 1] + 2 * a[i] - a[i + 2] : -77);
+      CHECK(b[i] == (i >= box.begin[0] && i < box.end[0] ? a[i - 1] + 2 * a[i] - a[i + 2] : -77));
     }
   }
-  iai::stencil<p>(iai::out<0>(output), iai::in<0>(input), [](auto values) noexcept -> double {
+  iai::stencil<p>(iai::out<0>(output), iai::in<0>(input), [](auto values) noexcept {
     return 2 * (7.0 + values[0] + 2 * values[1] - values[2]) + values[0];
   });
   for (std::size_t i = 0; i < 24; ++i) {
     const auto expected = i >= 1 && i < 22 ? 2 * (7 + a[i - 1] + 2 * a[i] - a[i + 2]) + a[i - 1] : -77;
-    EXPECT_EQ(b[i], expected);
+    CHECK(b[i] == expected);
   }
 }
-TEST(StencilMicrotile, AutomaticBlocksFitSmallCacheBudgets) {
+TEST_CASE("stencil-microtile.automatic-blocks-fit-small-cache-budgets", "[stencil-microtile]") {
   using view = std::mdspan<double, std::dextents<std::size_t, 1>, layout_tiled::layout_rtl<2>>;
   std::array<double, 512> source{}, destination{};
   const view input(source.data(), source.size()), output(destination.data(), destination.size());
@@ -529,12 +530,12 @@ TEST(StencilMicrotile, AutomaticBlocksFitSmallCacheBudgets) {
   const auto interior   = iai::detail::stencil_interior(output, input, points);
   const auto small      = iai::detail::inspect_stencil_microtile_work_plan(output, input, points, interior, 1, 1024);
   const auto tiny       = iai::detail::inspect_stencil_microtile_work_plan(output, input, points, interior, 1, 1);
-  EXPECT_LE(small.footprint_bytes, 1024);
-  EXPECT_GT(small.work_count, 1);
-  EXPECT_EQ(tiny.shape[0], 1);
+  CHECK(small.footprint_bytes <= 1024);
+  CHECK(small.work_count > 1);
+  CHECK(tiny.shape[0] == 1);
 }
 
-TEST(StencilMicrotile, RankOneAutomaticAndThinInterior) {
+TEST_CASE("stencil-microtile.rank-one-automatic-and-thin-interior", "[stencil-microtile]") {
   check_rank_one_execution<layout_tiled::layout_ltl<4>>();
   check_rank_one_execution<layout_tiled::layout_ltr<4>>();
   check_rank_one_execution<layout_tiled::layout_rtl<4>>();
@@ -548,7 +549,7 @@ struct vector512_hint {
 };
 } // namespace
 
-TEST(StencilMicrotile, IndependentVectorWidthHints) {
+TEST_CASE("stencil-microtile.independent-vector-width-hints", "[stencil-microtile]") {
   using input  = std::mdspan<float, std::dextents<std::size_t, 1>>;
   using output = std::mdspan<double, std::dextents<std::size_t, 1>>;
   static_assert(iai::detail::stencil_fragment_width<input, output, vector256_hint>(16) == 4);

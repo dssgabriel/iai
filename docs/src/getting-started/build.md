@@ -71,7 +71,7 @@ This section lists the available options to customize your Iai installation.
 
 | Option | Default | Description |
 | :--- | :---: | :--- |
-| `IAI_BUILD_TESTS` | `OFF` | Build unit tests |
+| `IAI_BUILD_TESTS` | `OFF` | Build unit tests with [Catch2 v3](../project/contributing.md#test-requirements) (fetched if missing) |
 | `IAI_BUILD_BENCHMARKS` | `OFF` | Build microbenchmarks |
 
 ### `mdspan` options

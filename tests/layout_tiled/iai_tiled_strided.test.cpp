@@ -8,7 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #if defined(LAYOUT_TILED_KOKKOS_MDSPAN)
 #include <experimental/mdspan>
@@ -31,12 +32,12 @@ constexpr std::size_t I = 0;
 constexpr std::size_t J = 1;
 constexpr std::size_t K = 2;
 
-auto make_strided_slice(std::size_t first, std::size_t last, std::size_t stride) {
+auto make_strided_slice(std::size_t first, std::size_t last, std::size_t stride) -> auto {
   return std::range_slice<std::size_t, std::size_t, std::size_t>{first, last, stride};
 }
 
 template <class Layout3D>
-void check_fixed_plane_gemm(std::size_t fixed_axis, std::size_t slice_index) {
+auto check_fixed_plane_gemm(std::size_t fixed_axis, std::size_t slice_index) -> void {
   constexpr std::size_t n = 12;
   using ext3              = std::dextents<std::size_t, 3>;
   using map3              = typename Layout3D::template mapping<ext3>;
@@ -56,21 +57,19 @@ void check_fixed_plane_gemm(std::size_t fixed_axis, std::size_t slice_index) {
     }
   }
 
-  auto run = [&](auto a2, auto b2, auto c2) -> void {
+  auto run = [&](auto a2, auto b2, auto c2) {
     static_assert(iai::detail::recognized_layout_tiled_strided_mdspan<decltype(a2)>);
-    EXPECT_TRUE(a2.mapping().is_tile_aligned());
+    CHECK(a2.mapping().is_tile_aligned());
 
     auto out_bind = iai::out<I, J>(c2, 1.5);
     auto a_bind   = iai::in<I, K>(a2);
     auto b_bind   = iai::in<K, J>(b2);
-    EXPECT_EQ(
-      (
-        iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(out_bind, std::tuple{a_bind, b_bind})
-      ),
-      iai::detail::strided_tiled_reduce_path::tiled_aligned
+    CHECK(
+      (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(out_bind, std::tuple{a_bind, b_bind}))
+      == iai::detail::strided_tiled_reduce_path::tiled_aligned
     );
 
-    iai::md_reduce<K>(out_bind, a_bind, b_bind, [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; });
+    iai::md_reduce<K>(out_bind, a_bind, b_bind, [](double& acc, double lhs, double rhs) { acc += lhs * rhs; });
 
     for (std::size_t i = 0; i < n; ++i) {
       for (std::size_t j = 0; j < n; ++j) {
@@ -78,7 +77,7 @@ void check_fixed_plane_gemm(std::size_t fixed_axis, std::size_t slice_index) {
         for (std::size_t k = 0; k < n; ++k) {
           expected += a2[i, k] * b2[k, j];
         }
-        EXPECT_DOUBLE_EQ((c2[i, j]), expected);
+        CHECK_THAT((c2[i, j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   };
@@ -98,7 +97,7 @@ void check_fixed_plane_gemm(std::size_t fixed_axis, std::size_t slice_index) {
   }
 }
 
-TEST(iai_tiled_strided, traits_and_tier1_reduce_paths) {
+TEST_CASE("iai-tiled-strided.traits-and-tier1-reduce-paths", "[iai-tiled-strided]") {
   using strided_map_2d = layout_tiled::layout_tiled_strided<4, 4>::mapping<std::dextents<std::size_t, 2>>;
   static_assert(iai::detail::recognized_layout_tiled_strided_mapping<strided_map_2d>);
   static_assert(iai::detail::any_recognized_layout_tiled_mapping<strided_map_2d>);
@@ -116,7 +115,7 @@ TEST(iai_tiled_strided, traits_and_tier1_reduce_paths) {
   check_fixed_plane_gemm<layout_tiled::layout_ltr<4, 4, 4>>(2, 1);
 }
 
-TEST(iai_tiled_strided, tier1_strided_and_aligned_subdomain_reduce) {
+TEST_CASE("iai-tiled-strided.tier1-strided-and-aligned-subdomain-reduce", "[iai-tiled-strided]") {
   constexpr std::size_t n = 16;
   using ext2              = std::dextents<std::size_t, 2>;
   using layout2           = layout_tiled::layout_rtr<4, 4>;
@@ -143,20 +142,20 @@ TEST(iai_tiled_strided, tier1_strided_and_aligned_subdomain_reduce) {
       = std::submdspan(b, std::pair<std::size_t, std::size_t>{0, 4}, std::pair<std::size_t, std::size_t>{8, 12});
     const auto c_sub
       = std::submdspan(c, std::pair<std::size_t, std::size_t>{4, 8}, std::pair<std::size_t, std::size_t>{8, 12});
-    EXPECT_TRUE(a_sub.mapping().is_strided() && b_sub.mapping().is_strided() && c_sub.mapping().is_strided());
-    EXPECT_EQ(
+    CHECK((a_sub.mapping().is_strided() && b_sub.mapping().is_strided() && c_sub.mapping().is_strided()));
+    CHECK(
       (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
         iai::inout<I, J>(c_sub),
         std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
-      )),
-      iai::detail::strided_tiled_reduce_path::affine_strided
+      ))
+      == iai::detail::strided_tiled_reduce_path::affine_strided
     );
 
     iai::md_reduce<K>(
       iai::inout<I, J>(c_sub),
       iai::in<I, K>(a_sub),
       iai::in<K, J>(b_sub),
-      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
+      [](double& acc, double lhs, double rhs) { acc += lhs * rhs; }
     );
     for (std::size_t i = 0; i < 4; ++i) {
       for (std::size_t j = 0; j < 4; ++j) {
@@ -164,7 +163,7 @@ TEST(iai_tiled_strided, tier1_strided_and_aligned_subdomain_reduce) {
         for (std::size_t k = 0; k < 4; ++k) {
           expected += a[4 + i, k] * b[k, 8 + j];
         }
-        EXPECT_DOUBLE_EQ((c[4 + i, 8 + j]), expected);
+        CHECK_THAT((c[4 + i, 8 + j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   }
@@ -178,19 +177,19 @@ TEST(iai_tiled_strided, tier1_strided_and_aligned_subdomain_reduce) {
     std::vector<double> out_buf(64, -1.0);
     const std::mdspan<double, ext2, layout2> out_view(out_buf.data(), map2(ext2(8, 8)));
 
-    EXPECT_EQ(
+    CHECK(
       (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
         iai::out<I, J>(out_view, 0.0),
         std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
-      )),
-      iai::detail::strided_tiled_reduce_path::tiled_aligned
+      ))
+      == iai::detail::strided_tiled_reduce_path::tiled_aligned
     );
 
     iai::md_reduce<K>(
       iai::out<I, J>(out_view, 0.0),
       iai::in<I, K>(a_sub),
       iai::in<K, J>(b_sub),
-      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
+      [](double& acc, double lhs, double rhs) { acc += lhs * rhs; }
     );
     for (std::size_t i = 0; i < 8; ++i) {
       for (std::size_t j = 0; j < 8; ++j) {
@@ -198,7 +197,7 @@ TEST(iai_tiled_strided, tier1_strided_and_aligned_subdomain_reduce) {
         for (std::size_t k = 0; k < 12; ++k) {
           expected += a[4 + i, 4 + k] * b[4 + k, j];
         }
-        EXPECT_DOUBLE_EQ((out_view[i, j]), expected);
+        CHECK_THAT((out_view[i, j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   }
@@ -209,20 +208,20 @@ TEST(iai_tiled_strided, tier1_strided_and_aligned_subdomain_reduce) {
     const auto b_step = std::submdspan(b, make_strided_slice(0, 16, 2), make_strided_slice(0, 16, 2));
     std::vector<double> out_buf(64, -5.0);
     const std::mdspan<double, ext2, layout2> out_view(out_buf.data(), map2(ext2(8, 8)));
-    EXPECT_FALSE(a_step.mapping().is_contiguous_tiled());
-    EXPECT_EQ(
+    CHECK_FALSE(a_step.mapping().is_contiguous_tiled());
+    CHECK(
       (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
         iai::out<I, J>(out_view, 0.0),
         std::tuple{iai::in<I, K>(a_step), iai::in<K, J>(b_step)}
-      )),
-      iai::detail::strided_tiled_reduce_path::direct_fallback
+      ))
+      == iai::detail::strided_tiled_reduce_path::direct_fallback
     );
 
     iai::md_reduce<K>(
       iai::out<I, J>(out_view, 0.0),
       iai::in<I, K>(a_step),
       iai::in<K, J>(b_step),
-      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
+      [](double& acc, double lhs, double rhs) { acc += lhs * rhs; }
     );
     for (std::size_t i = 0; i < 8; ++i) {
       for (std::size_t j = 0; j < 8; ++j) {
@@ -230,13 +229,13 @@ TEST(iai_tiled_strided, tier1_strided_and_aligned_subdomain_reduce) {
         for (std::size_t k = 0; k < 8; ++k) {
           expected += a[2 * i, 2 * k] * b[2 * k, 2 * j];
         }
-        EXPECT_DOUBLE_EQ((out_view[i, j]), expected);
+        CHECK_THAT((out_view[i, j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   }
 }
 
-TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
+TEST_CASE("iai-tiled-strided.tier1-stencil-strided-and-fixed-planes", "[iai-tiled-strided]") {
   constexpr auto star_2d = iai::neighborhood<0, 1>(
     iai::offsets<iai::offset<-1, 0>, iai::offset<0, -1>, iai::offset<0, 0>, iai::offset<0, 1>, iai::offset<1, 0>>
   );
@@ -257,7 +256,7 @@ TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
     }
   }
 
-  const auto check_2d_stencil = [&](auto out_view, auto in_view, const auto& nb) -> void {
+  const auto check_2d_stencil = [&](auto out_view, auto in_view, const auto& nb) {
     const auto rows = out_view.extent(0);
     const auto cols = out_view.extent(1);
     for (std::size_t i = 0; i < rows; ++i) {
@@ -265,17 +264,17 @@ TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
         out_view[i, j] = -7.0;
       }
     }
-    iai::stencil(iai::out<0, 1>(out_view), iai::in<0, 1>(in_view), nb, [](auto v) -> double {
+    iai::stencil(iai::out<0, 1>(out_view), iai::in<0, 1>(in_view), nb, [](auto v) {
       return v[0] + 2.0 * v[1] + 3.0 * v[2] + 4.0 * v[3] + 5.0 * v[4];
     });
     for (std::size_t i = 0; i < rows; ++i) {
       for (std::size_t j = 0; j < cols; ++j) {
         if (i == 0 || i + 1 == rows || j == 0 || j + 1 == cols) {
-          EXPECT_DOUBLE_EQ((out_view[i, j]), -7.0);
+          CHECK_THAT((out_view[i, j]), Catch::Matchers::WithinULP(-7.0, 4));
         } else {
           const double expected = in_view[i - 1, j] + 2.0 * in_view[i, j - 1] + 3.0 * in_view[i, j]
                                   + 4.0 * in_view[i, j + 1] + 5.0 * in_view[i + 1, j];
-          EXPECT_DOUBLE_EQ((out_view[i, j]), expected);
+          CHECK_THAT((out_view[i, j]), Catch::Matchers::WithinULP(expected, 4));
         }
       }
     }
@@ -284,13 +283,13 @@ TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
   // Tier 1B: fixed-i plane (dense inner) & fixed-k plane (strided inner), static & dynamic
   const auto in_plane_i  = std::submdspan(in3, std::size_t{2}, std::full_extent, std::full_extent);
   const auto out_plane_i = std::submdspan(out3, std::size_t{2}, std::full_extent, std::full_extent);
-  EXPECT_TRUE(in_plane_i.mapping().is_tile_aligned());
+  CHECK(in_plane_i.mapping().is_tile_aligned());
   check_2d_stencil(out_plane_i, in_plane_i, star_2d);
   check_2d_stencil(out_plane_i, in_plane_i, dyn_star_2d);
 
   const auto in_plane_k  = std::submdspan(in3, std::full_extent, std::full_extent, std::size_t{3});
   const auto out_plane_k = std::submdspan(out3, std::full_extent, std::full_extent, std::size_t{3});
-  EXPECT_TRUE(in_plane_k.mapping().is_tile_aligned());
+  CHECK(in_plane_k.mapping().is_tile_aligned());
   check_2d_stencil(out_plane_k, in_plane_k, star_2d);
 
   // Tier 1A: single-tile strided subview (is_strided() == true)
@@ -301,7 +300,7 @@ TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
     std::pair<std::size_t, std::size_t>{4, 8},
     std::pair<std::size_t, std::size_t>{4, 8}
   );
-  EXPECT_TRUE(in_single.mapping().is_strided() && out_single.mapping().is_strided());
+  CHECK((in_single.mapping().is_strided() && out_single.mapping().is_strided()));
   check_2d_stencil(out_single, in_single, star_2d);
 
   // Mixed: layout_right output + layout_tiled_strided input, and vice versa
@@ -318,12 +317,12 @@ TEST(iai_tiled_strided, tier1_stencil_strided_and_fixed_planes) {
   // Fallback: non-unit slice_stride > 1 with tile_jump > 0
   const auto in_step  = std::submdspan(in_plane_i, make_strided_slice(0, n, 2), make_strided_slice(0, n, 2));
   const auto out_step = std::submdspan(out_plane_i, make_strided_slice(0, n, 2), make_strided_slice(0, n, 2));
-  EXPECT_FALSE(in_step.mapping().is_contiguous_tiled());
+  CHECK_FALSE(in_step.mapping().is_contiguous_tiled());
   check_2d_stencil(out_step, in_step, star_2d);
 }
 
 template <class Layout2D>
-void check_tier2_unaligned_gemm(
+auto check_tier2_unaligned_gemm(
   std::size_t i0,
   std::size_t i1,
   std::size_t j0,
@@ -331,7 +330,7 @@ void check_tier2_unaligned_gemm(
   std::size_t k0,
   std::size_t k1,
   bool use_inout
-) {
+) -> void {
   constexpr std::size_t n = 16;
   using ext2              = std::dextents<std::size_t, 2>;
   using map2              = typename Layout2D::template mapping<ext2>;
@@ -358,52 +357,46 @@ void check_tier2_unaligned_gemm(
 
   if (use_inout) {
     auto out_bind = iai::inout<I, J>(c_sub);
-    EXPECT_EQ(
+    CHECK(
       (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
         out_bind,
         std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
-      )),
-      iai::detail::strided_tiled_reduce_path::tiled_peel_body_remainder
+      ))
+      == iai::detail::strided_tiled_reduce_path::tiled_peel_body_remainder
     );
-    iai::md_reduce<K>(
-      out_bind,
-      iai::in<I, K>(a_sub),
-      iai::in<K, J>(b_sub),
-      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
-    );
+    iai::md_reduce<K>(out_bind, iai::in<I, K>(a_sub), iai::in<K, J>(b_sub), [](double& acc, double lhs, double rhs) {
+      acc += lhs * rhs;
+    });
   } else {
     auto out_bind = iai::out<I, J>(c_sub, init_val);
-    EXPECT_EQ(
+    CHECK(
       (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
         out_bind,
         std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
-      )),
-      iai::detail::strided_tiled_reduce_path::tiled_peel_body_remainder
+      ))
+      == iai::detail::strided_tiled_reduce_path::tiled_peel_body_remainder
     );
-    iai::md_reduce<K>(
-      out_bind,
-      iai::in<I, K>(a_sub),
-      iai::in<K, J>(b_sub),
-      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
-    );
+    iai::md_reduce<K>(out_bind, iai::in<I, K>(a_sub), iai::in<K, J>(b_sub), [](double& acc, double lhs, double rhs) {
+      acc += lhs * rhs;
+    });
   }
 
   for (std::size_t r = 0; r < n; ++r) {
     for (std::size_t col = 0; col < n; ++col) {
       if (r < i0 || r >= i1 || col < j0 || col >= j1) {
-        EXPECT_DOUBLE_EQ((c[r, col]), 3.25);
+        CHECK_THAT((c[r, col]), Catch::Matchers::WithinULP(3.25, 4));
       } else {
         double expected = init_val;
         for (std::size_t k = k0; k < k1; ++k) {
           expected += a[r, k] * b[k, col];
         }
-        EXPECT_DOUBLE_EQ((c[r, col]), expected);
+        CHECK_THAT((c[r, col]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   }
 }
 
-TEST(iai_tiled_strided, tier2_unaligned_peel_body_remainder_reduce) {
+TEST_CASE("iai-tiled-strided.tier2-unaligned-peel-body-remainder-reduce", "[iai-tiled-strided]") {
   // Peel + aligned full-tile body + remainder across all 4 base tiled layouts
   check_tier2_unaligned_gemm<layout_tiled::layout_rtr<4, 4>>(1, 15, 2, 13, 3, 14, false);
   check_tier2_unaligned_gemm<layout_tiled::layout_rtr<4, 4>>(1, 15, 2, 13, 3, 14, true);
@@ -435,18 +428,18 @@ TEST(iai_tiled_strided, tier2_unaligned_peel_body_remainder_reduce) {
       = std::submdspan(b, std::pair<std::size_t, std::size_t>{2, 14}, std::pair<std::size_t, std::size_t>{1, 13});
     const auto c_sub
       = std::submdspan(c, std::pair<std::size_t, std::size_t>{1, 13}, std::pair<std::size_t, std::size_t>{1, 13});
-    EXPECT_EQ(
+    CHECK(
       (iai::detail::inspect_strided_tiled_reduce_path<iai::detail::axis_list<K>>(
         iai::out<I, J>(c_sub, 0.0),
         std::tuple{iai::in<I, K>(a_sub), iai::in<K, J>(b_sub)}
-      )),
-      iai::detail::strided_tiled_reduce_path::direct_fallback
+      ))
+      == iai::detail::strided_tiled_reduce_path::direct_fallback
     );
     iai::md_reduce<K>(
       iai::out<I, J>(c_sub, 0.0),
       iai::in<I, K>(a_sub),
       iai::in<K, J>(b_sub),
-      [](double& acc, double lhs, double rhs) -> void { acc += lhs * rhs; }
+      [](double& acc, double lhs, double rhs) { acc += lhs * rhs; }
     );
     for (std::size_t i = 0; i < 12; ++i) {
       for (std::size_t j = 0; j < 12; ++j) {
@@ -454,19 +447,19 @@ TEST(iai_tiled_strided, tier2_unaligned_peel_body_remainder_reduce) {
         for (std::size_t k = 0; k < 12; ++k) {
           expected += a[1 + i, 1 + k] * b[2 + k, 1 + j];
         }
-        EXPECT_DOUBLE_EQ((c[1 + i, 1 + j]), expected);
+        CHECK_THAT((c[1 + i, 1 + j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   }
 }
 
-TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
+TEST_CASE("iai-tiled-strided.tier2-halo-trimmed-stencil-peel-body-remainder", "[iai-tiled-strided]") {
   constexpr auto star_2d = iai::neighborhood<0, 1>(
     iai::offsets<iai::offset<-1, 0>, iai::offset<0, -1>, iai::offset<0, 0>, iai::offset<0, 1>, iai::offset<1, 0>>
   );
   const auto dyn_asym_2d = iai::neighborhood<0, 1>({{-2, 0}, {0, -1}, {0, 0}, {0, 2}, {1, 1}});
 
-  auto check_2d_halo_trim = [&]<class Layout2D>(std::size_t rows, std::size_t cols) -> void {
+  auto check_2d_halo_trim = [&]<class Layout2D>(std::size_t rows, std::size_t cols) {
     using ext2 = std::dextents<std::size_t, 2>;
     const typename Layout2D::template mapping<ext2> m(ext2(rows, cols));
     std::vector<double> in_buf(m.required_span_size()), out_buf(m.required_span_size(), -11.0);
@@ -487,16 +480,16 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
       std::pair<std::size_t, std::size_t>{1, rows - 1},
       std::pair<std::size_t, std::size_t>{1, cols - 1}
     );
-    EXPECT_FALSE(in_sub.mapping().is_tile_aligned());
-    EXPECT_TRUE(in_sub.mapping().is_contiguous_tiled());
-    EXPECT_EQ(
-      iai::detail::inspect_stencil_tiled_strided_path(out_sub, in_sub),
-      iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
+    CHECK_FALSE(in_sub.mapping().is_tile_aligned());
+    CHECK(in_sub.mapping().is_contiguous_tiled());
+    CHECK(
+      iai::detail::inspect_stencil_tiled_strided_path(out_sub, in_sub)
+      == iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
     );
 
-    const auto run_and_verify = [&](const auto& nb) -> void {
+    const auto run_and_verify = [&](const auto& nb) {
       std::ranges::fill(out_buf, -11.0);
-      iai::stencil(iai::out<0, 1>(out_sub), iai::in<0, 1>(in_sub), nb, [](auto v) -> double {
+      iai::stencil(iai::out<0, 1>(out_sub), iai::in<0, 1>(in_sub), nb, [](auto v) {
         return v[0] + 2.0 * v[1] + 3.0 * v[2] + 4.0 * v[3] + 5.0 * v[4];
       });
       const auto sub_r = out_sub.extent(0);
@@ -516,13 +509,13 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
             expected
               += static_cast<double>(p + 1) * in_sub[static_cast<std::size_t>(rr), static_cast<std::size_t>(cc)];
           }
-          EXPECT_DOUBLE_EQ((out_sub[i, j]), admitted ? expected : -11.0);
+          CHECK_THAT((out_sub[i, j]), Catch::Matchers::WithinULP(admitted ? expected : -11.0, 4));
         }
       }
       // Untouched halo border outside submdspan
       for (std::size_t j = 0; j < cols; ++j) {
-        EXPECT_DOUBLE_EQ((out[0, j]), -11.0);
-        EXPECT_DOUBLE_EQ((out[rows - 1, j]), -11.0);
+        CHECK_THAT((out[0, j]), Catch::Matchers::WithinULP(-11.0, 4));
+        CHECK_THAT((out[rows - 1, j]), Catch::Matchers::WithinULP(-11.0, 4));
       }
     };
 
@@ -544,7 +537,7 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
                                                        iai::offset<0, 0, 1>,
                                                        iai::offset<0, 1, 0>,
                                                        iai::offset<1, 0, 0>>);
-  auto check_3d_halo_trim = [&]<class Layout3D>(std::size_t n) -> void {
+  auto check_3d_halo_trim = [&]<class Layout3D>(std::size_t n) {
     using ext3 = std::dextents<std::size_t, 3>;
     const typename Layout3D::template mapping<ext3> m(ext3(n, n, n));
     std::vector<double> in_buf(m.required_span_size()), out_buf(m.required_span_size(), -5.0);
@@ -568,11 +561,11 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
       std::pair<std::size_t, std::size_t>{1, n - 1},
       std::pair<std::size_t, std::size_t>{1, n - 1}
     );
-    EXPECT_EQ(
-      iai::detail::inspect_stencil_tiled_strided_path(out_sub, in_sub),
-      iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
+    CHECK(
+      iai::detail::inspect_stencil_tiled_strided_path(out_sub, in_sub)
+      == iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
     );
-    iai::stencil(iai::out<0, 1, 2>(out_sub), iai::in<0, 1, 2>(in_sub), star_3d, [](auto v) -> double {
+    iai::stencil(iai::out<0, 1, 2>(out_sub), iai::in<0, 1, 2>(in_sub), star_3d, [](auto v) {
       return v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6];
     });
     const auto sub_n = n - 2;
@@ -580,11 +573,11 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
       for (std::size_t j = 0; j < sub_n; ++j) {
         for (std::size_t k = 0; k < sub_n; ++k) {
           if (i == 0 || i + 1 == sub_n || j == 0 || j + 1 == sub_n || k == 0 || k + 1 == sub_n) {
-            EXPECT_DOUBLE_EQ((out_sub[i, j, k]), -5.0);
+            CHECK_THAT((out_sub[i, j, k]), Catch::Matchers::WithinULP(-5.0, 4));
           } else {
             const double expected = in_sub[i - 1, j, k] + in_sub[i, j - 1, k] + in_sub[i, j, k - 1] + in_sub[i, j, k]
                                     + in_sub[i, j, k + 1] + in_sub[i, j + 1, k] + in_sub[i + 1, j, k];
-            EXPECT_DOUBLE_EQ((out_sub[i, j, k]), expected);
+            CHECK_THAT((out_sub[i, j, k]), Catch::Matchers::WithinULP(expected, 4));
           }
         }
       }
@@ -608,36 +601,36 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
       = std::submdspan(in, std::pair<std::size_t, std::size_t>{1, 14}, std::pair<std::size_t, std::size_t>{2, 15});
     std::vector<double> dense_buf(13UL * 13UL, -2.0);
     const std::mdspan<double, ext2> dense(dense_buf.data(), 13, 13);
-    EXPECT_EQ(
-      iai::detail::inspect_stencil_tiled_strided_path(dense, in_sub),
-      iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
+    CHECK(
+      iai::detail::inspect_stencil_tiled_strided_path(dense, in_sub)
+      == iai::detail::stencil_tiled_strided_path::tiled_peel_body_remainder
     );
-    iai::stencil(iai::out<0, 1>(dense), iai::in<0, 1>(in_sub), star_2d, [](auto v) -> double {
+    iai::stencil(iai::out<0, 1>(dense), iai::in<0, 1>(in_sub), star_2d, [](auto v) {
       return v[0] + v[1] + v[2] + v[3] + v[4];
     });
     for (std::size_t i = 1; i < 12; ++i) {
       for (std::size_t j = 1; j < 12; ++j) {
         const double expected
           = in_sub[i - 1, j] + in_sub[i, j - 1] + in_sub[i, j] + in_sub[i, j + 1] + in_sub[i + 1, j];
-        EXPECT_DOUBLE_EQ((dense[i, j]), expected);
+        CHECK_THAT((dense[i, j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
 
     // Mismatched phases: output at {2, 15} vs input at {1, 14} -> reference_fallback
     const auto out_shifted
       = std::submdspan(out, std::pair<std::size_t, std::size_t>{2, 15}, std::pair<std::size_t, std::size_t>{1, 14});
-    EXPECT_EQ(
-      iai::detail::inspect_stencil_tiled_strided_path(out_shifted, in_sub),
-      iai::detail::stencil_tiled_strided_path::reference_fallback
+    CHECK(
+      iai::detail::inspect_stencil_tiled_strided_path(out_shifted, in_sub)
+      == iai::detail::stencil_tiled_strided_path::reference_fallback
     );
-    iai::stencil(iai::out<0, 1>(out_shifted), iai::in<0, 1>(in_sub), star_2d, [](auto v) -> double {
+    iai::stencil(iai::out<0, 1>(out_shifted), iai::in<0, 1>(in_sub), star_2d, [](auto v) {
       return v[0] + v[1] + v[2] + v[3] + v[4];
     });
     for (std::size_t i = 1; i < 12; ++i) {
       for (std::size_t j = 1; j < 12; ++j) {
         const double expected
           = in_sub[i - 1, j] + in_sub[i, j - 1] + in_sub[i, j] + in_sub[i, j + 1] + in_sub[i + 1, j];
-        EXPECT_DOUBLE_EQ((out_shifted[i, j]), expected);
+        CHECK_THAT((out_shifted[i, j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   }
@@ -645,7 +638,7 @@ TEST(iai_tiled_strided, tier2_halo_trimmed_stencil_peel_body_remainder) {
 
 } // namespace
 #else
-TEST(iai_tiled_strided, submdspan_unavailable_compiles_cleanly) {
+TEST_CASE("iai-tiled-strided.submdspan-unavailable-compiles-cleanly", "[iai-tiled-strided]") {
   static_assert(
     !iai::detail::recognized_layout_tiled_strided_mapping<std::layout_right::mapping<std::dextents<std::size_t, 2>>>
   );
