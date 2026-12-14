@@ -177,7 +177,7 @@ IAI_ALWAYS_INLINE auto execute_bound_native_reduction_tile_fragments(
 
         std::array<std::array<value_type, nr>, mr> fragment{};
         for (std::size_t row = 0; row < row_count; ++row) {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
           for (std::size_t column = 0; column < column_count; ++column) {
@@ -195,7 +195,7 @@ IAI_ALWAYS_INLINE auto execute_bound_native_reduction_tile_fragments(
             if constexpr (output_type::axes_type::size > 1) {
               local_coordinates[unrolled_axis] = row_begin + row;
             }
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
             for (std::size_t column = 0; column < column_count; ++column) {
@@ -218,7 +218,7 @@ IAI_ALWAYS_INLINE auto execute_bound_native_reduction_tile_fragments(
         );
 
         for (std::size_t row = 0; row < row_count; ++row) {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
           for (std::size_t column = 0; column < column_count; ++column) {
@@ -428,7 +428,7 @@ auto host_rectangular_reduction_blocked_native_fragment_reduce(
     output_block_count *= block_counts[axis];
   }
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t work_item = 0; work_item < output_block_count; ++work_item) {

@@ -1271,7 +1271,7 @@ auto stencil_complete_microtiles(const Input& input) -> bool {
 template <std::size_t Rank, class Block>
 // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
 void stencil_distribute_microtiles(const stencil_microtile_work_plan<Rank>& work, Block&& block) {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel
   {
     auto team   = static_cast<std::size_t>(omp_get_num_threads());

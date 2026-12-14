@@ -32,7 +32,7 @@
 #include <layout_tiled/layout_rtl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #include <omp.h>
 #endif
 
@@ -71,7 +71,7 @@ struct Config {
 
 #if !defined(IAI_BENCH_ENABLE_CHECKS)
 auto thread_count() noexcept -> int {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
   return omp_get_max_threads();
 #else
   return 1;
@@ -79,7 +79,7 @@ auto thread_count() noexcept -> int {
 }
 
 auto stream_copy(Type* __restrict dst, const Type* __restrict src, const size_t count) noexcept -> void {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
   for (size_t i = 0; i < count; ++i) {
@@ -95,7 +95,7 @@ auto stream_triad(
   const Type alpha,
   const size_t count
 ) noexcept -> void {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
   for (size_t i = 0; i < count; ++i) {
@@ -111,7 +111,7 @@ auto stream_four_stream_update(
   const Type dt,
   const size_t count
 ) noexcept -> void {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
   for (size_t i = 0; i < count; ++i) {
@@ -130,7 +130,7 @@ constexpr auto horner_poly(const Type x) noexcept -> Type {
 }
 
 auto flat_horner_poly(Type* __restrict dst, const Type* __restrict src, const size_t count) noexcept -> void {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
   for (size_t i = 0; i < count; ++i) {
@@ -142,7 +142,7 @@ template <class CSpan, class ASpan, class BSpan>
 auto naive_triad_2d(CSpan c, const ASpan a, const BSpan b, const Type alpha) -> void {
   const size_t M = c.extent(0);
   const size_t N = c.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < M; ++i) {
@@ -156,7 +156,7 @@ template <class CSpan, class ASpan, class ScaleSpan, class BiasSpan>
 auto naive_broadcast_2d(CSpan c, const ASpan a, const ScaleSpan scale, const BiasSpan bias) -> void {
   const size_t M = c.extent(0);
   const size_t N = c.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < M; ++i) {
@@ -170,7 +170,7 @@ template <size_t TM, size_t TN, class CSpan, class ASpan, class ScaleSpan, class
 auto hand_tiled_broadcast_2d(CSpan c, const ASpan a, const ScaleSpan scale, const BiasSpan bias) -> void {
   const size_t M = c.extent(0);
   const size_t N = c.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t ti = 0; ti < M; ti += TM) {
@@ -182,7 +182,7 @@ auto hand_tiled_broadcast_2d(CSpan c, const ASpan a, const ScaleSpan scale, cons
         const Type b_val        = bias[ti + li];
         const auto* const a_row = a_tile + li * TN;
         auto* const c_row       = c_tile + li * TN;
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
         for (size_t lj = 0; lj < TN; ++lj) {
@@ -198,7 +198,7 @@ auto naive_physics_3d(USpan u, const FSpan f, const GSpan g, const InvDzSpan inv
   const size_t D0 = u.extent(0);
   const size_t D1 = u.extent(1);
   const size_t D2 = u.extent(2);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < D0; ++i) {
@@ -215,7 +215,7 @@ auto hand_tiled_physics_3d(USpan u, const FSpan f, const GSpan g, const InvDzSpa
   const size_t D0 = u.extent(0);
   const size_t D1 = u.extent(1);
   const size_t D2 = u.extent(2);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t t0 = 0; t0 < D0; t0 += T0) {
@@ -229,7 +229,7 @@ auto hand_tiled_physics_3d(USpan u, const FSpan f, const GSpan g, const InvDzSpa
         for (size_t l0 = 0; l0 < T0; ++l0) {
           for (size_t l1 = 0; l1 < T1; ++l1) {
             const size_t row = (l0 * T1 + l1) * T2;
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
             for (size_t l2 = 0; l2 < T2; ++l2) {
@@ -246,7 +246,7 @@ template <class CSpan, class ASpan>
 auto naive_horner_2d(CSpan c, const ASpan a) -> void {
   const size_t M = c.extent(0);
   const size_t N = c.extent(1);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < M; ++i) {
@@ -763,7 +763,7 @@ auto bench_subdomain3d(const Config& cfg) -> int {
   auto sub_c = std::submdspan(ct, slice, slice, slice);
 
   auto naive_sub = [&]() -> void {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
     for (size_t i = 0; i < inner; ++i) {

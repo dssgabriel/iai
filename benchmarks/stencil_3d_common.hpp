@@ -34,7 +34,7 @@
 #include <layout_tiled/layout_rtl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #include <omp.h>
 #endif
 
@@ -191,7 +191,7 @@ template <size_t Radius, StencilKind Kind, class Input, class Output>
 auto naive(Input input, Output output, size_t spacing) -> void {
   const size_t n    = output.extent(0);
   const size_t halo = Radius * spacing;
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t i = halo; i < n - halo; ++i) {
@@ -208,7 +208,7 @@ template <size_t Radius, StencilKind Kind, size_t Tile, class Input, class Outpu
 auto loop_blocked(Input input, Output output, size_t spacing) -> void {
   const size_t n    = output.extent(0);
   const size_t halo = Radius * spacing;
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t x = halo; x < n - halo; x += Tile) {
@@ -219,7 +219,7 @@ auto loop_blocked(Input input, Output output, size_t spacing) -> void {
         const size_t k_end = std::min(z + Tile, n - halo);
         for (size_t i = x; i < i_end; ++i) {
           for (size_t j = y; j < j_end; ++j) {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
             for (size_t k = z; k < k_end; ++k) {
@@ -241,7 +241,7 @@ auto loop_blocked_tiled(Input input, Output output, size_t spacing) -> void {
   using OutTile      = std::mdspan<Type, LocalExtents>;
   const size_t n     = output.extent(0);
   const size_t halo  = Radius * spacing;
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t x = 0; x < n; x += Tile) {
@@ -288,7 +288,7 @@ template <size_t Radius, StencilKind Kind, size_t Tile, class Input, class Outpu
 auto submdspan_tiled(Input input, Output output, size_t spacing) -> void {
   const size_t n    = output.extent(0);
   const size_t halo = Radius * spacing;
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t x = 0; x < n; x += Tile) {
@@ -419,7 +419,7 @@ auto run_bench(const Config& cfg) -> int {
   auto output_l2
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2, TILE_L2>>(l2_output.get(), n, n, n);
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(3) schedule(static)
 #endif
   for (size_t i = 0; i < n; ++i) {
@@ -601,7 +601,7 @@ auto run_bench(const Config& cfg) -> int {
     = Radius == 1 && Kind == StencilKind::Star ? 6 : 2 * point_count<Radius, Kind> - 1;
   ankerl::nanobench::Bench bench;
   bench.output(nullptr).timeUnit(1s, "s").epochs(11).minEpochTime(50ms).warmup(3);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
   const auto threads = omp_get_max_threads();
 #else
   constexpr int threads = 1;

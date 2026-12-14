@@ -29,16 +29,16 @@ Here `dst_sub` and `src_sub` select `[1, 7) × [1, 7)` inside an $8 \times 8$ `l
 
 ## 3. Enabling OpenMP parallelism
 
-Every `iai` algorithm (`md_map`, `md_copy`, `md_reduce`, and `stencil`) automatically partitions independent output work across OpenMP threads when OpenMP is enabled at compile time—no code changes are required in your algorithm calls, provided your updater callable is safe for concurrent invocation.
+Configure Iai with `-DIAI_ENABLE_OPENMP=ON`. The execution primitives can then
+distribute independent outputs across OpenMP threads. Your updater must be
+safe to call concurrently.
 
-In your `CMakeLists.txt`:
+For an installed copy of Iai, link the full target.
 
 ```cmake
-find_package(iai CONFIG REQUIRED)
-find_package(OpenMP REQUIRED COMPONENTS CXX)
-
+find_package(iai REQUIRED)
 add_executable(my_stencil main.cpp)
-target_link_libraries(my_stencil PRIVATE iai::iai OpenMP::OpenMP_CXX)
+target_link_libraries(my_stencil PRIVATE iai::iai)
 ```
 
 At runtime, control thread count and placement using standard OpenMP environment variables:

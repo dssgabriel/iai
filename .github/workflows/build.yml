@@ -32,7 +32,6 @@ jobs:
           build:
             - '**/CMakeLists.txt'
             - 'CMakePresets.json'
-            - 'tests/package/**'
             - '.github/workflows/build.yml'
           core:
             - 'include/layout_tiled/**'
@@ -60,12 +59,16 @@ jobs:
           cmakeVersion: "~4.5.0"
           ninjaVersion: "^1.12.1"
 
+      - name: Install OpenMP for Clang
+        if: matrix.compiler.cpp == 'clang++' && matrix.build_type == 'Release'
+        run: sudo apt-get update && sudo apt-get install -y libomp-dev
       - name: Configure
         run: >
           cmake
           -B build/${{ matrix.compiler.build_dir }}
           -DCMAKE_CXX_COMPILER=${{ matrix.compiler.cpp }}
           -DIAI_BUILD_TESTS=ON
+          -DIAI_ENABLE_OPENMP=${{ matrix.build_type == 'Release' && 'ON' || 'OFF' }}
       - name: Build
         run: cmake --build build/${{ matrix.compiler.build_dir }} --config ${{ matrix.build_type }} --verbose
       - name: Run tests
@@ -112,7 +115,7 @@ jobs:
           -DIAI_BUILD_BENCHMARKS=ON
           -DIAI_BENCH_ENABLE_CHECKS=ON
           -DIAI_BENCH_ENABLE_BLAS=ON
-          -DIAI_BENCH_ENABLE_OMP=ON
+          -DIAI_ENABLE_OPENMP=ON
       - name: Build parallel
         run: cmake --build build/par-${{ matrix.compiler.build_dir }} --config Release --verbose --target layout_tiled.benchmarks.${{ matrix.benchmark.name }}
       - name: Run parallel
@@ -122,7 +125,8 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.build == 'true' || needs.changes.outputs.core == 'true' }}
     strategy:
-      fail-fast: false
+      matrix:
+        openmp: ["OFF", "ON"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
@@ -133,7 +137,58 @@ jobs:
           cmakeVersion: "~4.5.0"
           ninjaVersion: "^1.12.1"
 
-      - name: Configure
-        run: cmake -B build
-      - name: Test relocated CPS packages
-        run: bash tests/package/check.sh build Release ON
+      - name: Install and relocate Iai
+        run: |
+          cmake -B build -DIAI_ENABLE_OPENMP=${{ matrix.openmp }}
+          cmake --install build --prefix "$RUNNER_TEMP/install"
+          mv "$RUNNER_TEMP/install" "$RUNNER_TEMP/iai"
+          test -z "$(find "$RUNNER_TEMP/iai" -name '*.cmake' -print -quit)"
+
+      - name: Build and run installed consumers
+        working-directory: ${{ runner.temp }}
+        env:
+          OMP_NUM_THREADS: 2
+          OMP_DYNAMIC: "FALSE"
+        run: |
+          mkdir consumer
+          cd consumer
+          cat > CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 4.5)
+          project(consumer LANGUAGES CXX)
+          find_package(iai REQUIRED COMPONENTS layouts iai)
+          add_executable(layouts layouts.cpp)
+          target_link_libraries(layouts PRIVATE iai::layouts)
+          add_executable(app app.cpp)
+          target_link_libraries(app PRIVATE iai::iai)
+          target_compile_definitions(app PRIVATE EXPECT_OPENMP=$<BOOL:${EXPECT_OPENMP}>)
+          if(NOT EXPECT_OPENMP)
+            # An application using OpenMP independently must not enable Iai's backend.
+            target_compile_options(app PRIVATE -fopenmp)
+            target_link_options(app PRIVATE -fopenmp)
+          endif()
+          EOF
+          cat > layouts.cpp <<'EOF'
+          #include <layout_tiled/layout_rtr.hpp>
+          #if defined(IAI_ENABLE_OPENMP) || defined(_OPENMP)
+          #error Layouts inherited the execution backend
+          #endif
+          int main() {
+            using mapping = layout_tiled::layout_rtr<2, 2>::mapping<std::extents<std::size_t, 4, 4>>;
+            return mapping{}(0, 2) != 4;
+          }
+          EOF
+          cat > app.cpp <<'EOF'
+          #include <iai/md_map.hpp>
+          #include <iai/tuning.hpp>
+          #include <omp.h>
+          int main() {
+            int data[256]{};
+            std::mdspan<int, std::extents<std::size_t, 256>> view{data};
+            iai::md_map(iai::out<0>(view), [] { return omp_get_num_threads(); });
+            return data[0] != (EXPECT_OPENMP ? 2 : 1);
+          }
+          EOF
+          cmake -B build -G Ninja -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/iai" -DEXPECT_OPENMP=${{ matrix.openmp }}
+          cmake --build build
+          ./build/layouts
+          ./build/app

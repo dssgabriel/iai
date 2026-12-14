@@ -54,17 +54,6 @@ jobs:
           -DIAI_BUILD_TESTS=ON
           -DIAI_BUILD_BENCHMARKS=ON
 
-      - name: Include installed-package consumers in the compilation database
-        run: |
-          cmake --install build --prefix "$PWD/build/prefix"
-          for consumer in layouts tuning copy; do
-            cmake -S tests/package -B "build/package/$consumer" -G Ninja \
-              -DCMAKE_PREFIX_PATH="$PWD/build/prefix" -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
-              -DCONSUMER="$consumer" -DEXPECT_KOKKOS=ON
-          done
-          jq -s 'add' build/compile_commands.json build/package/*/compile_commands.json > build/merged.json
-          mv build/merged.json build/compile_commands.json
-
       - name: Lint & format
         uses: cpp-linter/cpp-linter-action@v2.24.2
         id: linter

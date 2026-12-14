@@ -1,16 +1,16 @@
 cmake_minimum_required(VERSION 4.5)
 
-project(layout-tiled VERSION 0.1.0 LANGUAGES CXX DESCRIPTION "Tiled layouts for `std::mdspan`")
+project(iai VERSION 0.1.0 LANGUAGES CXX DESCRIPTION "Tiled mdspan layouts and layout-aware execution")
 
 # --- PROJECT OPTIONS --- #
 option(IAI_BUILD_TESTS "Enable building tests. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_BUILD_BENCHMARKS "Enable building benchmarks. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_ENABLE_KOKKOS_MDSPAN "Build with Kokkos reference mdspan implementation. Default: ON. Values: { ON, OFF }." ON)
 option(IAI_ENABLE_DEVICE_OFFLOAD "Enable device offload. Default: OFF. Values: { ON, OFF }." OFF)
+option(IAI_ENABLE_OPENMP "Enable the OpenMP backend for Iai." OFF)
 
 # Benchmark options
 option(IAI_BENCH_ENABLE_CHECKS "Enable checking benchmarks results. Default: OFF. Values: { ON, OFF }." OFF)
-option(IAI_BENCH_ENABLE_OMP "Enable building benchmarks with OpenMP. Default: OFF. Values: { ON, OFF }." OFF)
 option(IAI_BENCH_ENABLE_BLAS "Enable building GEMM/GEMV benchmarks with BLAS. Default: OFF. Values: { ON, OFF }." OFF)
 
 # Resolve device offload
@@ -134,12 +134,7 @@ if(IAI_ENABLE_KOKKOS_MDSPAN)
   get_directory_property(mdspan_version DIRECTORY "${mdspan_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
   install(PACKAGE_INFO mdspan EXPORT mdspanTargets VERSION ${mdspan_version})
 endif()
-install(PACKAGE_INFO layout_tiled EXPORT layout-tiled-targets VERSION ${PROJECT_VERSION})
-install(PACKAGE_INFO iai EXPORT iai-targets VERSION ${PROJECT_VERSION})
-
-if(IAI_BENCH_ENABLE_OMP AND (IAI_BUILD_TESTS OR IAI_BUILD_BENCHMARKS))
-  find_package(OpenMP REQUIRED COMPONENTS CXX)
-endif()
+install(PACKAGE_INFO iai EXPORT iai-targets)
 
 if(IAI_BUILD_TESTS)
   enable_testing()

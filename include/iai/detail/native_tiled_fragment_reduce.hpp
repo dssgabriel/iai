@@ -320,7 +320,7 @@ auto execute_complete_native_fragment_tile(
 
         std::array<std::array<value_type, nr>, mr> fragment{};
         for (std::size_t row = 0; row < row_count; ++row) {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
           for (std::size_t column = 0; column < column_count; ++column) {
@@ -339,7 +339,7 @@ auto execute_complete_native_fragment_tile(
             if constexpr (Output::axes_type::size > 1) {
               local_coordinates[unrolled_axis] = row_begin + row;
             }
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
             for (std::size_t column = 0; column < column_count; ++column) {
@@ -364,7 +364,7 @@ auto execute_complete_native_fragment_tile(
         );
 
         for (std::size_t row = 0; row < row_count; ++row) {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
           for (std::size_t column = 0; column < column_count; ++column) {

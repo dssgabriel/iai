@@ -386,7 +386,7 @@ auto host_staged_native_fragment_reduce(
   for (auto axis : output_order) {
     work_count *= block_counts[axis];
   }
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t work = 0; work < work_count; ++work) {

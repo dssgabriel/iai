@@ -67,7 +67,8 @@ Key CMake options:
 
 - `IAI_ENABLE_KOKKOS_MDSPAN=ON|OFF` — Default `ON` (fetches Kokkos `mdspan`); set `OFF` to use the standard library's C++26 `<mdspan>` (with automatic `std::submdspan` detection).
 - `IAI_BUILD_TESTS`, `IAI_BUILD_BENCHMARKS` — Toggle suites (all `OFF` by default).
-- `IAI_BENCH_ENABLE_CHECKS`, `IAI_BENCH_ENABLE_OMP`, `IAI_BENCH_ENABLE_BLAS` — Benchmark controls.
+- `IAI_ENABLE_OPENMP=ON|OFF` — Enable the OpenMP backend for Iai (default `OFF`).
+- `IAI_BENCH_ENABLE_CHECKS`, `IAI_BENCH_ENABLE_BLAS` — Benchmark controls.
 - `IAI_ENABLE_DEVICE_OFFLOAD` — Optional CUDA/HIP support (`OFF` by default).
 
 ## Formatting and linting

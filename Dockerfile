@@ -28,7 +28,7 @@ RUN cmake \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_COMPILER=g++ \
         -DIAI_BUILD_BENCHMARKS=ON \
-        -DIAI_BENCH_ENABLE_OMP=ON \
+        -DIAI_ENABLE_OPENMP=ON \
         -DIAI_BENCH_ENABLE_BLAS=ON && \
     cmake --build gcc -j
 
@@ -38,7 +38,7 @@ RUN cmake \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_COMPILER=clang++-18 \
         -DIAI_BUILD_BENCHMARKS=ON \
-        -DIAI_BENCH_ENABLE_OMP=ON \
+        -DIAI_ENABLE_OPENMP=ON \
         -DIAI_BENCH_ENABLE_BLAS=ON && \
     cmake --build llvm -j
 

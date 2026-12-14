@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #include <omp.h>
 #endif
 
@@ -122,7 +122,7 @@ auto execute_md_copy_bulk_memcpy(const Output& output, const Input& input) noexc
   }
 
   const std::size_t total_bytes = total * sizeof(value_type);
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
   constexpr std::size_t parallel_memcpy_min_bytes = std::size_t{256} * 1024;
   if (total_bytes >= parallel_memcpy_min_bytes) {
 #pragma omp parallel

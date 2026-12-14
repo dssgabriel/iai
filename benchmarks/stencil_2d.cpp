@@ -29,7 +29,7 @@
 #include <iai/stencil.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 #include <nanobench.h>
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #include <omp.h>
 #endif
 
@@ -62,7 +62,7 @@ auto naive(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = D; i < M - D; ++i) {
@@ -86,7 +86,7 @@ auto loop_blocked(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t x = D; x < M - D; x += TM) {
@@ -94,7 +94,7 @@ auto loop_blocked(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
       const size_t i_end = std::min(x + TM, M - D);
       const size_t j_end = std::min(y + TN, N - D);
       for (size_t i = x; i < i_end; ++i) {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
         for (size_t j = y; j < j_end; ++j) {
@@ -124,7 +124,7 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t x = 0; x < M; x += TM) {
@@ -160,7 +160,7 @@ auto loop_blocked_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
       }
 
       for (size_t i = fi_begin; i < fi_end; ++i) {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
         for (size_t j = fj_begin; j < fj_end; ++j) {
@@ -220,7 +220,7 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
   const size_t M = out.extent(0);
   const size_t N = out.extent(1);
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t x = 0; x < M; x += TM) {
@@ -256,7 +256,7 @@ auto submdspan_tiled(MdSpanIn in, MdSpanOut out, size_t D = DELTA) -> void {
       }
 
       for (size_t i = fi_begin; i < fi_end; ++i) {
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp simd
 #endif
         for (size_t j = fj_begin; j < fj_end; ++j) {
@@ -363,7 +363,7 @@ auto run_bench(const Config& cfg) -> int {
   auto mlrtr_l2_out
     = std::mdspan<Type, Exts, layout_tiled::layout_rtr<TILE_L2, TILE_L2>>(lrtr_l2_out.get(), cfg.n_, cfg.n_);
 
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
 #pragma omp parallel for collapse(2) schedule(static)
 #endif
   for (size_t i = 0; i < cfg.n_; ++i) {
@@ -430,7 +430,7 @@ auto run_bench(const Config& cfg) -> int {
 #else
   ankerl::nanobench::Bench bs;
   bs.output(nullptr).timeUnit(1s, "s").relative(true).epochs(11).minEpochTime(50ms).warmup(3);
-#if defined(IAI_BENCH_ENABLE_OMP)
+#if defined(IAI_ENABLE_OPENMP)
   bs.title(std::format("{0}x{0} {1}C", cfg.n_, omp_get_max_threads()));
 #else
   bs.title(std::format("{0}x{0} 1C", cfg.n_));

@@ -20,7 +20,7 @@
 #include <type_traits>
 #include <utility>
 
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #include <omp.h>
 #endif
 
@@ -391,7 +391,7 @@ IAI_ALWAYS_INLINE void stencil_segment_loop(
   const auto length = Length == 0 ? end - begin : Length;
   if constexpr (Simd) {
     // This executor is selected only after both inner strides compare equal to one.
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
     for (std::size_t i = 0; i < length; ++i) {
@@ -1234,7 +1234,7 @@ IAI_ALWAYS_INLINE void stencil_packet_loop(
       (lane.template operator()<Lane>(), ...);
     }(std::make_index_sequence<Width>{});
   } else {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp simd
 #endif
     for (std::size_t lane = 0; lane < Width; ++lane) {
@@ -1763,7 +1763,7 @@ void execute_native_stencil_piece(
 template <class Block>
 // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward)
 void stencil_distribute(std::size_t count, Block&& block) {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::size_t index = 0; index < count; ++index) {
@@ -2357,7 +2357,7 @@ void execute_stencil_dense_center(
   std::size_t count,
   Updater& updater
 ) {
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
 #pragma omp parallel for simd schedule(static)
 #endif
   for (std::size_t i = 0; i < count; ++i) {
@@ -2406,7 +2406,7 @@ void dispatch_stencil(const Output& output, const Input& input, const Points& po
   if constexpr (!Reference && stencil_use_microtiles<Output, Input, Points>()) {
     if (stencil_complete_microtiles<Input, Points>(input)) {
       std::size_t workers = 1;
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
       workers = static_cast<std::size_t>(omp_get_max_threads());
 #endif
       const auto work = inspect_stencil_microtile_work_plan(output, input, points, interior, workers);
@@ -2416,7 +2416,7 @@ void dispatch_stencil(const Output& output, const Input& input, const Points& po
   }
   auto host = [&]<bool Left>() -> auto {
     std::size_t workers = 1;
-#if defined(_OPENMP)
+#if defined(IAI_ENABLE_OPENMP) && defined(_OPENMP)
     workers = static_cast<std::size_t>(omp_get_max_threads());
 #endif
     if constexpr (stencil_ordinary_affine<Output, Input> && !stencil_experiment_shape<Points::rank>

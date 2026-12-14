@@ -9,7 +9,7 @@ Use the recommendation to allocate operands in the selected layouts and pass its
 ## Interface
 
 Include `<iai/tuning.hpp>` and link `iai::iai` for the recommendation query and tagged reduction overload.
-The standalone `iai::tuning` target exposes the descriptor and schedule types in `<iai/tuning/storage.hpp>`.
+The same target provides the descriptor and schedule types in `<iai/tuning/storage.hpp>`.
 
 ### `iai::tuning::recommend_storage`
 

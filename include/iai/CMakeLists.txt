@@ -1,16 +1,3 @@
-add_library(iai_tuning INTERFACE)
-add_library(iai::tuning ALIAS iai_tuning)
-set_target_properties(iai_tuning PROPERTIES EXPORT_NAME tuning)
-target_compile_features(iai_tuning INTERFACE cxx_std_23)
-target_sources(
-  iai_tuning
-  INTERFACE
-    FILE_SET tuning_headers
-    TYPE HEADERS
-    BASE_DIRS ${PROJECT_SOURCE_DIR}/include
-    FILES detail/axis.hpp tuning/storage.hpp
-)
-
 add_library(iai INTERFACE)
 add_library(iai::iai ALIAS iai)
 target_sources(
@@ -19,12 +6,13 @@ target_sources(
     FILE_SET iai_public_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
-    FILES bindings.hpp md_copy.hpp md_map.hpp md_reduce.hpp neighborhood.hpp stencil.hpp tuning.hpp
+    FILES bindings.hpp md_copy.hpp md_map.hpp md_reduce.hpp neighborhood.hpp stencil.hpp tuning.hpp tuning/storage.hpp
     FILE_SET iai_detail_headers
     TYPE HEADERS
     BASE_DIRS ${PROJECT_SOURCE_DIR}/include
     FILES
       detail/access_transform.hpp
+      detail/axis.hpp
       detail/projected_view.hpp
       detail/md_copy.hpp
       detail/md_map.hpp
@@ -43,13 +31,17 @@ target_sources(
       detail/strided_tiled_reduce.hpp
       detail/tuning_native_reduce.hpp
 )
-target_link_libraries(iai INTERFACE layout_tiled::layout_tiled iai::tuning)
+target_link_libraries(iai INTERFACE iai::layouts)
 
-install(
-  TARGETS iai_tuning
-  EXPORT iai-targets
-  FILE_SET tuning_headers
-)
+if(IAI_ENABLE_OPENMP)
+  find_package(OpenMP REQUIRED COMPONENTS CXX)
+  target_compile_definitions(iai INTERFACE IAI_ENABLE_OPENMP)
+  target_link_libraries(iai INTERFACE "$<BUILD_INTERFACE:OpenMP::OpenMP_CXX>")
+
+  # CPS cannot invoke FindOpenMP. Let the consuming GCC or Clang driver select its runtime.
+  target_compile_options(iai INTERFACE "$<INSTALL_INTERFACE:-fopenmp>")
+  target_link_options(iai INTERFACE "$<INSTALL_INTERFACE:-fopenmp>")
+endif()
 
 install(
   TARGETS iai

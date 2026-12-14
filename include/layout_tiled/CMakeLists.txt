@@ -1,5 +1,6 @@
 add_library(layout_tiled INTERFACE)
-add_library(layout_tiled::layout_tiled ALIAS layout_tiled)
+add_library(iai::layouts ALIAS layout_tiled)
+set_target_properties(layout_tiled PROPERTIES EXPORT_NAME layouts)
 target_compile_features(layout_tiled INTERFACE cxx_std_26)
 target_sources(
   layout_tiled
@@ -23,7 +24,7 @@ endif()
 
 install(
   TARGETS layout_tiled
-  EXPORT layout-tiled-targets
+  EXPORT iai-targets
   FILE_SET layout_tiled_public_headers
   FILE_SET layout_tiled_detail_headers
 )
