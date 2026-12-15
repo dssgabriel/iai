@@ -13,10 +13,13 @@
 #include <utility>
 #include <vector>
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <iai/md_reduce.hpp>
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
+
+#include "check_assertion.hpp"
 
 namespace {
 
@@ -40,7 +43,7 @@ concept can_bind_one_axis = requires(View view) { iai::in<I>(view); };
 template <class View>
 concept can_bind_duplicate_axes = requires(View view) { iai::in<I, I>(view); };
 
-TEST(iai_reduce, gemm_out_and_inout_inner_right) {
+TEST_CASE("iai-reduce.gemm-out-and-inout-inner-right", "[iai-reduce]") {
   using layout = layout_tiled::layout_rtr<2, 2>;
   std::array<double, 16> a_storage{};
   std::array<double, 16> b_storage{};
@@ -57,33 +60,27 @@ TEST(iai_reduce, gemm_out_and_inout_inner_right) {
     }
   }
 
-  iai::md_reduce<K>(
-    iai::out<I, J>(c, 0.0),
-    iai::in<I, K>(a),
-    iai::in<K, J>(b),
-    [](auto& result, auto lhs, auto rhs) -> auto { result += lhs * rhs; }
-  );
+  iai::md_reduce<K>(iai::out<I, J>(c, 0.0), iai::in<I, K>(a), iai::in<K, J>(b), [](auto& result, auto lhs, auto rhs) {
+    result += lhs * rhs;
+  });
   for (std::size_t i = 0; i < 4; ++i) {
     for (std::size_t j = 0; j < 4; ++j) {
-      EXPECT_DOUBLE_EQ((c[i, j]), (2.0 * a[i, j]));
+      CHECK_THAT((c[i, j]), Catch::Matchers::WithinULP((2.0 * a[i, j]), 4));
       c[i, j] = 3.0;
     }
   }
 
-  iai::md_reduce<K>(
-    iai::inout<I, J>(c),
-    iai::in<I, K>(a),
-    iai::in<K, J>(b),
-    [](auto& result, auto lhs, auto rhs) -> auto { result += lhs * rhs; }
-  );
+  iai::md_reduce<K>(iai::inout<I, J>(c), iai::in<I, K>(a), iai::in<K, J>(b), [](auto& result, auto lhs, auto rhs) {
+    result += lhs * rhs;
+  });
   for (std::size_t i = 0; i < 4; ++i) {
     for (std::size_t j = 0; j < 4; ++j) {
-      EXPECT_DOUBLE_EQ((c[i, j]), (3.0 + 2.0 * a[i, j]));
+      CHECK_THAT((c[i, j]), Catch::Matchers::WithinULP((3.0 + 2.0 * a[i, j]), 4));
     }
   }
 }
 
-TEST(iai_reduce, batched_rank_three_contraction) {
+TEST_CASE("iai-reduce.batched-rank-three-contraction", "[iai-reduce]") {
   using layout = layout_tiled::layout_rtr<1, 2, 2>;
   std::array<double, 32> a_storage{};
   std::array<double, 32> b_storage{};
@@ -105,18 +102,18 @@ TEST(iai_reduce, batched_rank_three_contraction) {
     iai::out<I, J, L>(c, 0.0),
     iai::in<I, J, K>(a),
     iai::in<I, K, L>(b),
-    [](auto& result, auto lhs, auto rhs) -> auto { result += lhs * rhs; }
+    [](auto& result, auto lhs, auto rhs) { result += lhs * rhs; }
   );
   for (std::size_t batch = 0; batch < 2; ++batch) {
     for (std::size_t i = 0; i < 4; ++i) {
       for (std::size_t j = 0; j < 4; ++j) {
-        EXPECT_DOUBLE_EQ((c[batch, i, j]), (a[batch, i, j]));
+        CHECK_THAT((c[batch, i, j]), Catch::Matchers::WithinULP((a[batch, i, j]), 4));
       }
     }
   }
 }
 
-TEST(iai_reduce, rank_four_with_two_reduction_axes) {
+TEST_CASE("iai-reduce.rank-four-with-two-reduction-axes", "[iai-reduce]") {
   using output_layout = layout_tiled::layout_rtr<1, 2>;
   using lhs_layout    = layout_tiled::layout_rtr<1, 2, 2>;
   using rhs_layout    = layout_tiled::layout_rtr<2, 2, 2>;
@@ -146,7 +143,7 @@ TEST(iai_reduce, rank_four_with_two_reduction_axes) {
     iai::out<I, J>(output, 0.0),
     iai::in<I, K, L>(lhs),
     iai::in<K, L, J>(rhs),
-    [](auto& result, auto lhs_value, auto rhs_value) -> auto { result += lhs_value * rhs_value; }
+    [](auto& result, auto lhs_value, auto rhs_value) { result += lhs_value * rhs_value; }
   );
   for (std::size_t i = 0; i < 2; ++i) {
     double sum = 0.0;
@@ -156,12 +153,12 @@ TEST(iai_reduce, rank_four_with_two_reduction_axes) {
       }
     }
     for (std::size_t j = 0; j < 4; ++j) {
-      EXPECT_DOUBLE_EQ((output[i, j]), sum * static_cast<double>(j + 1));
+      CHECK_THAT((output[i, j]), Catch::Matchers::WithinULP(sum * static_cast<double>(j + 1), 4));
     }
   }
 }
 
-TEST(iai_reduce, unary_and_heterogeneous_inputs) {
+TEST_CASE("iai-reduce.unary-and-heterogeneous-inputs", "[iai-reduce]") {
   using output_layout = layout_tiled::layout_rtr<2>;
   using input_layout  = layout_tiled::layout_rtr<2, 2>;
   std::array<double, 4> output_storage{};
@@ -177,25 +174,25 @@ TEST(iai_reduce, unary_and_heterogeneous_inputs) {
     }
   }
 
-  iai::md_reduce<J>(iai::out<I>(output, 0.0), iai::in<I, J>(integers), [](double& result, int value) -> void {
+  iai::md_reduce<J>(iai::out<I>(output, 0.0), iai::in<I, J>(integers), [](double& result, int value) {
     result += static_cast<double>(value);
   });
   for (std::size_t i = 0; i < 4; ++i) {
-    EXPECT_DOUBLE_EQ(output[i], static_cast<double>(4 * i + 6));
+    CHECK_THAT(output[i], Catch::Matchers::WithinULP(static_cast<double>(4 * i + 6), 4));
   }
 
   iai::md_reduce<J>(
     iai::out<I>(output, 0.0),
     iai::in<I, J>(integers),
     iai::in<I, J>(floats),
-    [](double& result, int integer, float fraction) -> void { result += static_cast<double>(integer) * fraction; }
+    [](double& result, int integer, float fraction) { result += static_cast<double>(integer) * fraction; }
   );
   for (std::size_t i = 0; i < 4; ++i) {
-    EXPECT_DOUBLE_EQ(output[i], static_cast<double>(2 * i + 3));
+    CHECK_THAT(output[i], Catch::Matchers::WithinULP(static_cast<double>(2 * i + 3), 4));
   }
 }
 
-TEST(iai_reduce, inner_left_layout_and_non_fragment_aligned_tile_extents) {
+TEST_CASE("iai-reduce.inner-left-layout-and-non-fragment-aligned-tile-extents", "[iai-reduce]") {
   using output_layout = layout_tiled::layout_ltl<3, 2>;
   using lhs_layout    = layout_tiled::layout_ltl<3, 2>;
   using rhs_layout    = layout_tiled::layout_ltl<2, 2>;
@@ -212,20 +209,17 @@ TEST(iai_reduce, inner_left_layout_and_non_fragment_aligned_tile_extents) {
     }
   }
 
-  iai::md_reduce<K>(
-    iai::out<I, J>(c, 0.0),
-    iai::in<I, K>(a),
-    iai::in<K, J>(b),
-    [](auto& result, auto lhs, auto rhs) -> auto { result += lhs * rhs; }
-  );
+  iai::md_reduce<K>(iai::out<I, J>(c, 0.0), iai::in<I, K>(a), iai::in<K, J>(b), [](auto& result, auto lhs, auto rhs) {
+    result += lhs * rhs;
+  });
   for (std::size_t i = 0; i < 6; ++i) {
     for (std::size_t j = 0; j < 6; ++j) {
-      EXPECT_DOUBLE_EQ((c[i, j]), (a[i, j]));
+      CHECK_THAT((c[i, j]), Catch::Matchers::WithinULP((a[i, j]), 4));
     }
   }
 }
 
-TEST(iai_reduce, broadcast_output_axis_with_strided_input_projection) {
+TEST_CASE("iai-reduce.broadcast-output-axis-with-strided-input-projection", "[iai-reduce]") {
   using output_layout = layout_tiled::layout_rtr<2, 2>;
   using input_layout  = layout_tiled::layout_rtr<2, 2>;
   std::array<double, 16> output_storage{};
@@ -238,12 +232,12 @@ TEST(iai_reduce, broadcast_output_axis_with_strided_input_projection) {
     }
   }
 
-  iai::md_reduce<K>(iai::out<I, J>(output, 0.0), iai::in<J, K>(input), [](auto& result, auto value) -> auto {
+  iai::md_reduce<K>(iai::out<I, J>(output, 0.0), iai::in<J, K>(input), [](auto& result, auto value) {
     result += value;
   });
   for (std::size_t i = 0; i < 4; ++i) {
     for (std::size_t j = 0; j < 4; ++j) {
-      EXPECT_DOUBLE_EQ((output[i, j]), static_cast<double>(4 * j + 6));
+      CHECK_THAT((output[i, j]), Catch::Matchers::WithinULP(static_cast<double>(4 * j + 6), 4));
     }
   }
 }
@@ -252,8 +246,8 @@ using dynamic_rank_two   = dynamic_mdspan<layout_tiled::layout_rtr<2, 2>, 2>;
 using output_ok          = decltype(iai::out<I, J>(std::declval<dynamic_rank_two>(), 0.0));
 using lhs_ok             = decltype(iai::in<I, K>(std::declval<dynamic_rank_two>()));
 using rhs_ok             = decltype(iai::in<K, J>(std::declval<dynamic_rank_two>()));
-using updater_ok         = decltype([](double& result, double lhs, double rhs) -> void { result += lhs * rhs; });
-using updater_bad_return = decltype([](double&, double, double) -> int { return 0; });
+using updater_ok         = decltype([](double& result, double lhs, double rhs) { result += lhs * rhs; });
+using updater_bad_return = decltype([](double&, double, double) { return 0; });
 
 static_assert(!can_bind_one_axis<dynamic_rank_two>);
 static_assert(!can_bind_duplicate_axes<dynamic_rank_two>);
@@ -263,7 +257,7 @@ static_assert(!can_reduce_k<output_ok, lhs_ok, rhs_ok, updater_bad_return>);
 
 using nondense_output = decltype(iai::out<I>(std::declval<dynamic_mdspan<layout_tiled::layout_rtr<2>, 1>>(), 0.0));
 using nondense_input  = decltype(iai::in<I, K>(std::declval<dynamic_rank_two>()));
-using unary_updater   = decltype([](double& result, double value) -> void { result += value; });
+using unary_updater   = decltype([](double& result, double value) { result += value; });
 static_assert(!can_reduce_k<nondense_output, nondense_input, unary_updater>);
 
 using reduction_output = decltype(iai::out<I, K>(std::declval<dynamic_rank_two>(), 0.0));
@@ -280,7 +274,7 @@ using static_lhs         = decltype(iai::in<I, K>(std::declval<static_lhs_view>(
 static_assert(!can_reduce_k<static_output, static_lhs, rhs_ok, updater_ok>);
 
 #ifndef NDEBUG
-TEST(iai_reduce, rejects_incompatible_dynamic_logical_extents) {
+TEST_CASE("iai-reduce.rejects-incompatible-dynamic-logical-extents", "[iai-reduce]") {
   using layout = layout_tiled::layout_rtr<2, 2>;
   std::array<double, 16> output_storage{};
   std::array<double, 24> lhs_storage{};
@@ -289,13 +283,15 @@ TEST(iai_reduce, rejects_incompatible_dynamic_logical_extents) {
   auto lhs    = dynamic_mdspan<layout, 2>(lhs_storage.data(), 6, 4);
   auto rhs    = dynamic_mdspan<layout, 2>(rhs_storage.data(), 4, 4);
 
-  EXPECT_DEATH(
-    iai::md_reduce<K>(
-      iai::out<I, J>(output, 0.0),
-      iai::in<I, K>(lhs),
-      iai::in<K, J>(rhs),
-      [](auto& result, auto lhs_value, auto rhs_value) -> auto { result += lhs_value * rhs_value; }
-    ),
+  check_assertion(
+    [&]() {
+      iai::md_reduce<K>(
+        iai::out<I, J>(output, 0.0),
+        iai::in<I, K>(lhs),
+        iai::in<K, J>(rhs),
+        [](auto& result, auto lhs_value, auto rhs_value) { result += lhs_value * rhs_value; }
+      );
+    },
     "incompatible logical extents"
   );
 }
@@ -309,8 +305,8 @@ struct staged_test_policy : iai::detail::host_native_tiled_schedule_policy {
 };
 
 template <class Output, class... Inputs>
-void staged_sum_product(const Output& output, const Inputs&... inputs) {
-  auto updater = [](double& result, auto... values) -> auto {
+auto staged_sum_product(const Output& output, const Inputs&... inputs) -> void {
+  auto updater = [](double& result, auto... values) {
     result += (values * ...);
   };
   auto args = std::forward_as_tuple(output, inputs..., updater);
@@ -320,8 +316,8 @@ void staged_sum_product(const Output& output, const Inputs&... inputs) {
     staged_test_policy>(args, std::make_index_sequence<sizeof...(Inputs)>());
 }
 
-TEST(iai_reduce, arithmetic_paths_non_power_of_two_tiles_and_all_stage_lengths) {
-  auto run = []<class Value>() -> auto {
+TEST_CASE("iai-reduce.arithmetic-paths-non-power-of-two-tiles-and-all-stage-lengths", "[iai-reduce]") {
+  auto run = []<class Value>() {
     using Extents           = std::dextents<std::size_t, 2>;
     using A                 = std::mdspan<Value, Extents, layout_tiled::layout_rtr<12, 24>>;
     using B                 = std::mdspan<Value, Extents, layout_tiled::layout_rtr<24, 20>>;
@@ -344,23 +340,23 @@ TEST(iai_reduce, arithmetic_paths_non_power_of_two_tiles_and_all_stage_lengths) 
         }
       }
       auto inputs = std::tuple{iai::in<I, K>(a), iai::in<K, J>(b)};
-      auto update = [](auto& r, const auto& lhs, const auto& rhs) -> auto {
+      auto update = [](auto& r, const auto& lhs, const auto& rhs) {
         r += lhs * rhs;
       };
       iai::detail::native_tile_block_shape<3> shape{{1, 1, 4}};
-      auto check = [&](Value initial) -> void {
+      auto check = [&](Value initial) {
         for (std::size_t i = 0; i < m; ++i) {
           for (std::size_t j = 0; j < n; ++j) {
             Value expected = initial;
             for (std::size_t x = 0; x < k; ++x) {
               expected += a[i, x] * b[x, j];
             }
-            EXPECT_EQ((c[i, j]), expected);
+            CHECK((c[i, j]) == expected);
           }
         }
       };
       for (int path = 0; path < 4; ++path) {
-        auto execute = [&](const auto& output) -> auto {
+        auto execute = [&](const auto& output) {
           using Axes = iai::detail::axis_list<K>;
           if (path == 0) {
             iai::detail::host_complete_native_fragment_reduce<Axes>(output, inputs, update);
@@ -390,7 +386,7 @@ TEST(iai_reduce, arithmetic_paths_non_power_of_two_tiles_and_all_stage_lengths) 
   run.template operator()<double>();
 }
 
-TEST(iai_reduce, staged_multiple_axes_broadcasts_mixed_types_and_static_fragment_tails) {
+TEST_CASE("iai-reduce.staged-multiple-axes-broadcasts-mixed-types-and-static-fragment-tails", "[iai-reduce]") {
   using CView             = dynamic_mdspan<layout_tiled::layout_rtr<3, 5>, 2>;
   using AView             = std::mdspan<float, std::dextents<std::size_t, 3>, layout_tiled::layout_rtr<3, 2, 2>>;
   using BView             = std::mdspan<int, std::dextents<std::size_t, 3>, layout_tiled::layout_rtr<2, 2, 5>>;
@@ -420,7 +416,7 @@ TEST(iai_reduce, staged_multiple_axes_broadcasts_mixed_types_and_static_fragment
   for (std::size_t j = 0; j < n; ++j) {
     bias[j] = static_cast<double>(j % 3 + 1);
   }
-  auto check = [&](double initial) -> void {
+  auto check = [&](double initial) {
     for (std::size_t i = 0; i < m; ++i) {
       for (std::size_t j = 0; j < n; ++j) {
         double expected = initial;
@@ -429,7 +425,7 @@ TEST(iai_reduce, staged_multiple_axes_broadcasts_mixed_types_and_static_fragment
             expected += static_cast<double>(a[i, x, y]) * b[x, y, j] * bias[j];
           }
         }
-        EXPECT_DOUBLE_EQ((c[i, j]), expected);
+        CHECK_THAT((c[i, j]), Catch::Matchers::WithinULP(expected, 4));
       }
     }
   };
@@ -440,7 +436,7 @@ TEST(iai_reduce, staged_multiple_axes_broadcasts_mixed_types_and_static_fragment
   check(3.);
 }
 
-TEST(iai_reduce, staged_column_major_and_aliased_inputs) {
+TEST_CASE("iai-reduce.staged-column-major-and-aliased-inputs", "[iai-reduce]") {
   using View = dynamic_mdspan<layout_tiled::layout_ltl<3, 3>, 2>;
   std::array<double, 81> input{}, result{};
   View a(input.data(), 9, 9), c(result.data(), 9, 9);
@@ -452,7 +448,7 @@ TEST(iai_reduce, staged_column_major_and_aliased_inputs) {
   auto out    = iai::out<I, J>(c, 0.);
   auto lhs    = iai::in<I, K>(a);
   auto rhs    = iai::in<K, J>(a);
-  auto update = [](auto& value, auto x, auto y) -> auto {
+  auto update = [](auto& value, auto x, auto y) {
     value += x * y;
   };
   auto arguments = std::forward_as_tuple(out, lhs, rhs, update);
@@ -466,7 +462,7 @@ TEST(iai_reduce, staged_column_major_and_aliased_inputs) {
       for (std::size_t x = 0; x < 9; ++x) {
         expected += a[i, x] * a[x, j];
       }
-      EXPECT_DOUBLE_EQ((c[i, j]), expected);
+      CHECK_THAT((c[i, j]), Catch::Matchers::WithinULP(expected, 4));
     }
   }
 }

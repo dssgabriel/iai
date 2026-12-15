@@ -1,4 +1,4 @@
-include(GoogleTest)
+include(Catch)
 
 set(static_invariant_include_dirs "${PROJECT_SOURCE_DIR}/include")
 set(static_invariant_compile_definitions)
@@ -59,10 +59,7 @@ set(
   ALL_TESTS
   common
   doc_examples
-  layout_ltl
-  layout_ltr
-  layout_rtl
-  layout_rtr
+  layouts
   submdspan
   iai
   iai_md_copy
@@ -76,10 +73,12 @@ set(
 )
 
 foreach(test ${ALL_TESTS})
-  add_executable(layout_tiled.tests.${test})
-  target_sources(layout_tiled.tests.${test} PRIVATE ${test}.test.cpp)
+  string(REPLACE "_" "-" name "${test}")
+  set(target layout_tiled.tests.${name})
+  add_executable(${target})
+  target_sources(${target} PRIVATE ${test}.test.cpp)
   target_compile_options(
-    layout_tiled.tests.${test}
+    ${target}
     PRIVATE
       -Wall
       -Wextra
@@ -90,19 +89,21 @@ foreach(test ${ALL_TESTS})
       -Wmissing-include-dirs
       -Wformat=2
   )
-  target_compile_features(layout_tiled.tests.${test} PRIVATE cxx_std_26)
+  # Use line numbers for Catch2's generated names under -Wpedantic.
+  target_compile_definitions(${target} PRIVATE CATCH_CONFIG_NO_COUNTER)
+  target_compile_features(${target} PRIVATE cxx_std_26)
   set_target_properties(
-    layout_tiled.tests.${test}
+    ${target}
     PROPERTIES
       CXX_EXTENSIONS
         OFF
   )
   if(test MATCHES "^iai" OR test STREQUAL "doc_examples")
-    target_link_libraries(layout_tiled.tests.${test} PRIVATE iai::iai)
+    target_link_libraries(${target} PRIVATE iai::iai)
   else()
-    target_link_libraries(layout_tiled.tests.${test} PRIVATE iai::layouts)
+    target_link_libraries(${target} PRIVATE iai::layouts)
   endif()
-  target_link_libraries(layout_tiled.tests.${test} PRIVATE GTest::gtest_main)
+  target_link_libraries(${target} PRIVATE Catch2::Catch2WithMain)
 
-  gtest_discover_tests(layout_tiled.tests.${test})
+  catch_discover_tests(${target})
 endforeach()

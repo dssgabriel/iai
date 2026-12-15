@@ -15,7 +15,8 @@
 #include <utility>
 #include <vector>
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <iai/detail/access_transform.hpp>
 #include <iai/detail/native_tiled_blocked_fragment_reduce.hpp>
 #include <iai/detail/native_tiled_cache_block.hpp>
@@ -47,7 +48,7 @@ struct noncopyable_sum {
   noncopyable_sum(noncopyable_sum&&)                         = delete;
   auto operator=(noncopyable_sum&&) -> noncopyable_sum&      = delete;
 
-  void operator()(double& result, double value) const {
+  auto operator()(double& result, double value) const -> void {
     result += value;
   }
 };
@@ -311,7 +312,7 @@ struct counting_accessor {
 template <class Element, class Layout, std::size_t Rank>
 using counted_mdspan = std::mdspan<Element, std::dextents<std::size_t, Rank>, Layout, counting_accessor<Element>>;
 
-TEST(iai, bindings_are_lazy_and_md_reduce_is_eager) {
+TEST_CASE("iai.bindings-are-lazy-and-md-reduce-is-eager", "[iai]") {
   using output_layout = layout_tiled::layout_rtr<2>;
   using input_layout  = layout_tiled::layout_rtr<2, 2>;
 
@@ -348,20 +349,20 @@ TEST(iai, bindings_are_lazy_and_md_reduce_is_eager) {
   static_assert(std::same_as<decltype(inout_binding), iai::projected_inout_view<output_view_type, I>>);
   static_assert(std::same_as<typename decltype(input_binding)::view_type, input_view_type>);
   static_assert(std::same_as<typename decltype(output_binding)::identity_type, zero_identity>);
-  EXPECT_EQ(access_count, 0U);
-  EXPECT_EQ(output_storage, (std::array<double, 4>{-1.0, -1.0, -1.0, -1.0}));
-  EXPECT_EQ(output_binding.view().data_handle(), output.data_handle());
-  EXPECT_EQ(input_binding.view().data_handle(), input.data_handle());
-  EXPECT_EQ(inout_binding.view().data_handle(), output.data_handle());
+  CHECK(access_count == 0U);
+  CHECK(output_storage == (std::array<double, 4>{-1.0, -1.0, -1.0, -1.0}));
+  CHECK(output_binding.view().data_handle() == output.data_handle());
+  CHECK(input_binding.view().data_handle() == input.data_handle());
+  CHECK(inout_binding.view().data_handle() == output.data_handle());
 
   noncopyable_sum updater;
   iai::md_reduce<K>(output_binding, input_binding, updater);
 
-  EXPECT_GT(access_count, 0U);
-  EXPECT_EQ(output_storage, (std::array<double, 4>{6.0, 10.0, 14.0, 18.0}));
+  CHECK(access_count > 0U);
+  CHECK(output_storage == (std::array<double, 4>{6.0, 10.0, 14.0, 18.0}));
 }
 
-TEST(iai, native_tile_slicing_partially_evaluates_the_tile_coordinate_once) {
+TEST_CASE("iai.native-tile-slicing-partially-evaluates-the-tile-coordinate-once", "[iai]") {
   using layout_type = layout_tiled::layout_ltl<2, 4>;
   using source_type
     = std::mdspan<double, std::dextents<std::size_t, 2>, layout_type, offset_counting_accessor<double>>;
@@ -385,30 +386,30 @@ TEST(iai, native_tile_slicing_partially_evaluates_the_tile_coordinate_once) {
 
   const auto tiled         = tiled_type(source);
   const auto decomposition = tiled.decomposition();
-  EXPECT_EQ(decomposition.local_extents(), (std::array<std::size_t, 2>{2, 4}));
-  EXPECT_EQ(decomposition.tile_grid_extents(), (std::array<std::size_t, 2>{2, 2}));
-  EXPECT_EQ(offset_count, 0);
+  CHECK(decomposition.local_extents() == (std::array<std::size_t, 2>{2, 4}));
+  CHECK(decomposition.tile_grid_extents() == (std::array<std::size_t, 2>{2, 2}));
+  CHECK(offset_count == 0);
 
   for (std::size_t i = 0; i < 4; ++i) {
     for (std::size_t j = 0; j < 8; ++j) {
       const auto logical      = std::array<std::size_t, 2>{i, j};
       const auto hierarchical = decomposition.split(logical);
-      EXPECT_EQ(decomposition(hierarchical), source.mapping()(i, j));
+      CHECK(decomposition(hierarchical) == source.mapping()(i, j));
     }
   }
 
   const auto tile = tiled.bind_tile({1, 1});
-  EXPECT_EQ(offset_count, 1);
-  EXPECT_EQ(tile.data_handle(), storage.data() + source.mapping().tile_offset_outer(2, 4));
+  CHECK(offset_count == 1);
+  CHECK(tile.data_handle() == storage.data() + source.mapping().tile_offset_outer(2, 4));
   for (std::size_t i = 0; i < 2; ++i) {
     for (std::size_t j = 0; j < 4; ++j) {
-      EXPECT_EQ((tile[i, j]), (source[i + 2, j + 4]));
+      CHECK((tile[i, j]) == (source[i + 2, j + 4]));
     }
   }
-  EXPECT_EQ(offset_count, 1);
+  CHECK(offset_count == 1);
 }
 
-TEST(iai, native_tile_ranges_bind_the_origin_once_and_use_affine_outer_strides) {
+TEST_CASE("iai.native-tile-ranges-bind-the-origin-once-and-use-affine-outer-strides", "[iai]") {
   using layout_type = layout_tiled::layout_ltl<2, 4>;
   using source_type
     = std::mdspan<double, std::dextents<std::size_t, 2>, layout_type, offset_counting_accessor<double>>;
@@ -422,18 +423,18 @@ TEST(iai, native_tile_ranges_bind_the_origin_once_and_use_affine_outer_strides) 
   );
   const auto tiled = iai::detail::native_tiled_view(source);
   const auto range = iai::detail::native_tile_range(tiled, std::array<std::size_t, 2>{0, 0});
-  EXPECT_EQ(offset_count, 1);
+  CHECK(offset_count == 1);
 
   const auto origin_tile = range.bind_tile({0, 0});
-  EXPECT_EQ(offset_count, 1);
-  EXPECT_EQ(origin_tile.data_handle(), storage.data());
+  CHECK(offset_count == 1);
+  CHECK(origin_tile.data_handle() == storage.data());
 
   const auto last_tile = range.bind_tile({1, 1});
-  EXPECT_EQ(offset_count, 2);
-  EXPECT_EQ(last_tile.data_handle(), storage.data() + source.mapping().tile_offset_outer(2, 4));
+  CHECK(offset_count == 2);
+  CHECK(last_tile.data_handle() == storage.data() + source.mapping().tile_offset_outer(2, 4));
 }
 
-TEST(iai, native_cache_blocks_enumerate_rectangular_tile_groups_and_short_tails) {
+TEST_CASE("iai.native-cache-blocks-enumerate-rectangular-tile-groups-and-short-tails", "[iai]") {
   constexpr auto tile_counts  = std::array<std::size_t, 3>{5, 7, 3};
   constexpr auto shape        = iai::detail::native_tile_block_shape<3>{{2, 3, 2}};
   constexpr auto block_counts = iai::detail::native_tile_block_counts(tile_counts, shape);
@@ -453,15 +454,15 @@ TEST(iai, native_cache_blocks_enumerate_rectangular_tile_groups_and_short_tails)
   std::array<std::array<std::size_t, 3>, 4> visited{};
   std::size_t visit_count = 0;
   auto tile_coordinates   = full_block.begin;
-  auto record             = [&](const auto& coordinates) -> auto {
+  auto record             = [&](const auto& coordinates) {
     visited[visit_count++] = coordinates;
   };
   iai::detail::for_each_native_tile_in_block<0, iai::detail::axis_list<0, 2>>(full_block, tile_coordinates, record);
 
-  EXPECT_EQ(visit_count, 4);
-  EXPECT_EQ(
-    visited,
-    (std::array<std::array<std::size_t, 3>, 4>{
+  CHECK(visit_count == 4);
+  CHECK(
+    visited
+    == (std::array<std::array<std::size_t, 3>, 4>{
       std::array<std::size_t, 3>{2, 3, 0},
       std::array<std::size_t, 3>{2, 3, 1},
       std::array<std::size_t, 3>{3, 3, 0},
@@ -470,7 +471,7 @@ TEST(iai, native_cache_blocks_enumerate_rectangular_tile_groups_and_short_tails)
   );
 }
 
-TEST(iai, rectangular_native_cache_blocks_own_output_groups_and_reduction_block_tails) {
+TEST_CASE("iai.rectangular-native-cache-blocks-own-output-groups-and-reduction-block-tails", "[iai]") {
   constexpr std::size_t BlockJ     = 1;
   constexpr std::size_t BlockK     = 2;
   constexpr std::size_t rows       = 6;
@@ -520,7 +521,7 @@ TEST(iai, rectangular_native_cache_blocks_own_output_groups_and_reduction_block_
 
   auto output_binding = iai::out<I, BlockJ>(output, 0.0);
   auto inputs         = std::tuple{iai::in<I, BlockK>(lhs), iai::in<BlockK, BlockJ>(rhs)};
-  auto updater        = [](double& result, double left, double right) -> void {
+  auto updater        = [](double& result, double left, double right) {
     result += left * right;
   };
   constexpr auto block_shape = iai::detail::native_tile_block_shape<3>{{2, 2, 2}};
@@ -534,7 +535,7 @@ TEST(iai, rectangular_native_cache_blocks_own_output_groups_and_reduction_block_
   // One range-origin binding per operand and current rectangular block, plus
   // residual offsets for non-origin projected tiles. Rebinding every input at
   // every (I,J,K) physical-tile coordinate would require 54 offsets.
-  EXPECT_EQ(input_binding_count, 46);
+  CHECK(input_binding_count == 46);
 
   for (std::size_t i = 0; i < rows; ++i) {
     for (std::size_t j = 0; j < columns; ++j) {
@@ -542,12 +543,12 @@ TEST(iai, rectangular_native_cache_blocks_own_output_groups_and_reduction_block_
       for (std::size_t k = 0; k < depth; ++k) {
         expected += lhs[i, k] * rhs[k, j];
       }
-      EXPECT_DOUBLE_EQ((output[i, j]), expected);
+      CHECK_THAT((output[i, j]), Catch::Matchers::WithinULP(expected, 4));
     }
   }
 }
 
-TEST(iai, scalar_native_reduce_supports_multiple_axes_broadcasts_mixed_layouts_and_inout) {
+TEST_CASE("iai.scalar-native-reduce-supports-multiple-axes-broadcasts-mixed-layouts-and-inout", "[iai]") {
   constexpr std::size_t ReductionK = 1;
   constexpr std::size_t ReductionL = 2;
   using output_type                = std::mdspan<double, std::dextents<std::size_t, 1>, layout_tiled::layout_rtr<2>>;
@@ -570,7 +571,7 @@ TEST(iai, scalar_native_reduce_supports_multiple_axes_broadcasts_mixed_layouts_a
     }
   }
 
-  const auto updater = [](double& result, weighted_value value, int weight) -> void {
+  const auto updater = [](double& result, weighted_value value, int weight) {
     result += static_cast<double>(value.value) * static_cast<double>(weight);
   };
   auto output_binding  = iai::out<I>(output, 0.0);
@@ -587,7 +588,7 @@ TEST(iai, scalar_native_reduce_supports_multiple_axes_broadcasts_mixed_layouts_a
         expected[i] += static_cast<double>(values[i, k, l_idx].value) * static_cast<double>(weights[k, l_idx]);
       }
     }
-    EXPECT_DOUBLE_EQ(output[i], expected[i]);
+    CHECK_THAT(output[i], Catch::Matchers::WithinULP(expected[i], 4));
     output[i] = 1.5;
   }
 
@@ -598,11 +599,11 @@ TEST(iai, scalar_native_reduce_supports_multiple_axes_broadcasts_mixed_layouts_a
     updater
   );
   for (std::size_t i = 0; i < 4; ++i) {
-    EXPECT_DOUBLE_EQ(output[i], expected[i] + 1.5);
+    CHECK_THAT(output[i], Catch::Matchers::WithinULP(expected[i] + 1.5, 4));
   }
 }
 
-TEST(iai, complete_fragment_reduce_stores_each_output_once) {
+TEST_CASE("iai.complete-fragment-reduce-stores-each-output-once", "[iai]") {
   constexpr std::size_t FragmentJ = 1;
   constexpr std::size_t FragmentK = 2;
   constexpr std::size_t rows      = 4;
@@ -659,9 +660,9 @@ TEST(iai, complete_fragment_reduce_stores_each_output_once) {
     output_binding,
     input_tuple{lhs_binding, rhs_binding}
   );
-  EXPECT_EQ(schedule.path, iai::detail::native_tiled_reduction_path::complete_fragment);
+  CHECK(schedule.path == iai::detail::native_tiled_reduction_path::complete_fragment);
 
-  auto updater = [](double& result, double left, double right) -> void {
+  auto updater = [](double& result, double left, double right) {
     result += left * right;
   };
   auto arguments = std::forward_as_tuple(output_binding, lhs_binding, rhs_binding, updater);
@@ -669,23 +670,23 @@ TEST(iai, complete_fragment_reduce_stores_each_output_once) {
     iai::detail::axis_list<FragmentK>,
     iai::detail::native_tiled_reduction_override::force_complete_fragment>(arguments, std::index_sequence<0, 1>{});
 
-  EXPECT_EQ(output_access_count, rows * columns);
+  CHECK(output_access_count == rows * columns);
   constexpr std::size_t input_count          = 2;
   constexpr std::size_t fragment_count       = 3;
   constexpr std::size_t reduction_tile_count = depth / tile_depth;
-  EXPECT_EQ(input_binding_count, input_count * (1 + fragment_count * (reduction_tile_count - 1)));
+  CHECK(input_binding_count == input_count * (1 + fragment_count * (reduction_tile_count - 1)));
   for (std::size_t i = 0; i < rows; ++i) {
     for (std::size_t j = 0; j < columns; ++j) {
       double expected = 0.0;
       for (std::size_t k = 0; k < depth; ++k) {
         expected += lhs[i, k] * rhs[k, j];
       }
-      EXPECT_DOUBLE_EQ((output[i, j]), expected);
+      CHECK_THAT((output[i, j]), Catch::Matchers::WithinULP(expected, 4));
     }
   }
 }
 
-TEST(iai, reduction_blocked_fragment_reuses_bound_input_tiles_and_carries_output_partials) {
+TEST_CASE("iai.reduction-blocked-fragment-reuses-bound-input-tiles-and-carries-output-partials", "[iai]") {
   constexpr std::size_t BlockedJ = 1;
   constexpr std::size_t BlockedK = 2;
   constexpr std::size_t nr
@@ -735,10 +736,10 @@ TEST(iai, reduction_blocked_fragment_reuses_bound_input_tiles_and_carries_output
 
   auto lhs_binding = iai::in<I, BlockedK>(lhs);
   auto rhs_binding = iai::in<BlockedK, BlockedJ>(rhs);
-  auto updater     = [](double& result, double left, double right) -> void {
+  auto updater     = [](double& result, double left, double right) {
     result += left * right;
   };
-  auto run_blocked = [&](const auto& output_binding) -> auto {
+  auto run_blocked = [&](const auto& output_binding) {
     auto arguments = std::forward_as_tuple(output_binding, lhs_binding, rhs_binding, updater);
     iai::detail::dispatch_native_tiled_reduce<
       iai::detail::axis_list<BlockedK>,
@@ -753,15 +754,15 @@ TEST(iai, reduction_blocked_fragment_reuses_bound_input_tiles_and_carries_output
   constexpr std::size_t output_elements      = rows * columns;
   constexpr std::size_t reduction_tile_count = depth / tile_depth;
   constexpr std::size_t input_count          = 2;
-  EXPECT_EQ(input_binding_count, input_count * reduction_tile_count);
-  EXPECT_EQ(output_access_count, output_elements * (1 + 2 * reduction_tile_count));
+  CHECK(input_binding_count == input_count * reduction_tile_count);
+  CHECK(output_access_count == output_elements * (1 + 2 * reduction_tile_count));
   for (std::size_t i = 0; i < rows; ++i) {
     for (std::size_t j = 0; j < columns; ++j) {
       double expected = 0.0;
       for (std::size_t k = 0; k < depth; ++k) {
         expected += lhs[i, k] * rhs[k, j];
       }
-      EXPECT_DOUBLE_EQ((output[i, j]), expected);
+      CHECK_THAT((output[i, j]), Catch::Matchers::WithinULP(expected, 4));
     }
   }
 
@@ -770,20 +771,20 @@ TEST(iai, reduction_blocked_fragment_reuses_bound_input_tiles_and_carries_output
   input_binding_count = 0;
   run_blocked(iai::inout<I, BlockedJ>(output));
 
-  EXPECT_EQ(input_binding_count, input_count * reduction_tile_count);
-  EXPECT_EQ(output_access_count, output_elements * 2 * reduction_tile_count);
+  CHECK(input_binding_count == input_count * reduction_tile_count);
+  CHECK(output_access_count == output_elements * 2 * reduction_tile_count);
   for (std::size_t i = 0; i < rows; ++i) {
     for (std::size_t j = 0; j < columns; ++j) {
       double expected = 1.5;
       for (std::size_t k = 0; k < depth; ++k) {
         expected += lhs[i, k] * rhs[k, j];
       }
-      EXPECT_DOUBLE_EQ((output[i, j]), expected);
+      CHECK_THAT((output[i, j]), Catch::Matchers::WithinULP(expected, 4));
     }
   }
 }
 
-TEST(iai, automatic_schedule_selects_and_executes_reduction_blocked_fragments_for_large_working_sets) {
+TEST_CASE("iai.automatic-schedule-selects-and-executes-reduction-blocked-fragments-for-large-working-sets", "[iai]") {
   constexpr std::size_t PolicyJ   = 1;
   constexpr std::size_t PolicyK   = 2;
   constexpr std::size_t rows      = 8;
@@ -816,17 +817,14 @@ TEST(iai, automatic_schedule_selects_and_executes_reduction_blocked_fragments_fo
   const auto inputs   = std::tuple{lhs_binding, rhs_binding};
   const auto schedule
     = iai::detail::select_native_tiled_reduction_schedule<iai::detail::axis_list<PolicyK>>(output_binding, inputs);
-  EXPECT_EQ(schedule.path, iai::detail::native_tiled_reduction_path::staged_fragment);
-  EXPECT_EQ(schedule.complete_working_set_bytes, 524800);
-  EXPECT_EQ(schedule.block_shape, (iai::detail::native_tile_block_shape<3>{{1, 1, 4}}));
-  EXPECT_EQ(schedule.block_working_set_bytes, 4608);
+  CHECK(schedule.path == iai::detail::native_tiled_reduction_path::staged_fragment);
+  CHECK(schedule.complete_working_set_bytes == 524800);
+  CHECK(schedule.block_shape == (iai::detail::native_tile_block_shape<3>{{1, 1, 4}}));
+  CHECK(schedule.block_working_set_bytes == 4608);
 
-  iai::md_reduce<PolicyK>(
-    output_binding,
-    lhs_binding,
-    rhs_binding,
-    [](double& result, double left, double right) -> void { result += left * right; }
-  );
+  iai::md_reduce<PolicyK>(output_binding, lhs_binding, rhs_binding, [](double& result, double left, double right) {
+    result += left * right;
+  });
 
   for (std::size_t i = 0; i < rows; ++i) {
     for (std::size_t j = 0; j < columns; ++j) {
@@ -834,12 +832,12 @@ TEST(iai, automatic_schedule_selects_and_executes_reduction_blocked_fragments_fo
       for (std::size_t k = 0; k < depth; ++k) {
         expected += lhs[i, k] * rhs[k, j];
       }
-      EXPECT_DOUBLE_EQ((output[i, j]), expected);
+      CHECK_THAT((output[i, j]), Catch::Matchers::WithinULP(expected, 4));
     }
   }
 }
 
-TEST(iai, semantic_analysis_is_independent_of_storage_mapping) {
+TEST_CASE("iai.semantic-analysis-is-independent-of-storage-mapping", "[iai]") {
   using output_view_type = std::mdspan<double, std::dextents<std::size_t, 1>, std::layout_left>;
   using input_view_type  = std::mdspan<double, std::dextents<std::size_t, 2>, std::layout_right>;
 
@@ -863,7 +861,7 @@ TEST(iai, semantic_analysis_is_independent_of_storage_mapping) {
 
   const auto bindings = std::tuple{output_binding, input_binding};
   const auto extents  = iai::detail::merge_dynamic_extents<2>(bindings, std::index_sequence<0, 1>{});
-  EXPECT_EQ(extents, (std::array<std::size_t, 2>{2, 3}));
+  CHECK(extents == (std::array<std::size_t, 2>{2, 3}));
   iai::detail::assert_no_aliases(output_binding, std::tuple{input_binding}, std::index_sequence<0>{});
 
   constexpr auto problem_coordinates = std::array<std::size_t, 2>{1, 2};
@@ -871,7 +869,7 @@ TEST(iai, semantic_analysis_is_independent_of_storage_mapping) {
   static_assert(input_coordinates == std::array<std::size_t, 2>{1, 2});
 }
 
-TEST(iai, staged_binding_and_output_access_counts_follow_projected_regions) {
+TEST_CASE("iai.staged-binding-and-output-access-counts-follow-projected-regions", "[iai]") {
   constexpr std::size_t m = 12, n = 20, k = 20;
   using C
     = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<6, 10>, counting_accessor<double>>;
@@ -889,33 +887,33 @@ TEST(iai, staged_binding_and_output_access_counts_follow_projected_regions) {
   as.fill(2.);
   bs.fill(3.);
   auto inputs = std::tuple{iai::in<0, 2>(a), iai::in<2, 1>(b)};
-  auto update = [](double& value, double x, double y) -> void {
+  auto update = [](double& value, double x, double y) {
     value += x * y;
   };
   const auto shape = iai::detail::native_tile_block_shape<3>{{2, 2, 4}};
-  auto run         = [&](const auto& out) -> auto {
+  auto run         = [&](const auto& out) {
     iai::detail::host_staged_native_fragment_reduce<iai::detail::axis_list<2>>(out, inputs, update, shape);
   };
   run(iai::out<0, 1>(c, 1.));
   // Two stages (four K tiles, then one). Each distinct projected A/B tile
   // binds once, independent of the output fragment count and omitted axes.
-  EXPECT_EQ(bindings, 2 * 2 * 5);
-  EXPECT_EQ(accesses, m * n * 3); // first store, then partial load + final store
+  CHECK(bindings == 2 * 2 * 5);
+  CHECK(accesses == m * n * 3); // first store, then partial load + final store
   for (auto value : cs) {
-    EXPECT_EQ(value, 121.);
+    CHECK(value == 121.);
   }
   bindings = 0;
   accesses = 0;
   cs.fill(5.);
   run(iai::inout<0, 1>(c));
-  EXPECT_EQ(bindings, 2 * 2 * 5);
-  EXPECT_EQ(accesses, m * n * 4);
+  CHECK(bindings == 2 * 2 * 5);
+  CHECK(accesses == m * n * 4);
   for (auto value : cs) {
-    EXPECT_EQ(value, 125.);
+    CHECK(value == 125.);
   }
 }
 
-TEST(iai, independent_candidates_are_unique_and_preserve_parallel_work) {
+TEST_CASE("iai.independent-candidates-are-unique-and-preserve-parallel-work", "[iai]") {
   constexpr auto candidates = iai::detail::native_tiled_block_candidates<4, iai::detail::axis_list<3>>({1, 8, 8, 16});
   bool asymmetric           = false;
   for (std::size_t i = 0; i < candidates.size(); ++i) {
@@ -926,15 +924,15 @@ TEST(iai, independent_candidates_are_unique_and_preserve_parallel_work) {
       asymmetric = true;
     }
     for (std::size_t j = 0; j < i; ++j) {
-      EXPECT_NE(candidates[i], candidates[j]);
+      CHECK(candidates[i] != candidates[j]);
     }
   }
-  EXPECT_TRUE(asymmetric);
+  CHECK(asymmetric);
   const auto counts = iai::detail::native_tile_block_counts(
     std::array<std::size_t, 3>{2, 3, 2048},
     large_reduction_schedule.block_shape
   );
-  EXPECT_GE(counts[0] * counts[1], 4);
+  CHECK(counts[0] * counts[1] >= 4);
 }
 
 } // namespace

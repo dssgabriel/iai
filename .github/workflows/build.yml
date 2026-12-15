@@ -11,7 +11,7 @@ env:
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "stack/**" ]
 
 jobs:
   # Detect changes to only run the relevant jobs
@@ -72,7 +72,7 @@ jobs:
       - name: Build
         run: cmake --build build/${{ matrix.compiler.build_dir }} --config ${{ matrix.build_type }} --verbose
       - name: Run tests
-        run: ctest --test-dir build/${{ matrix.compiler.build_dir }} --build-config ${{ matrix.build_type }} --verbose
+        run: ctest --test-dir build/${{ matrix.compiler.build_dir }} --build-config ${{ matrix.build_type }} --no-tests=error --output-on-failure
 
   build-benchmarks:
     needs: changes

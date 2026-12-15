@@ -15,7 +15,8 @@
 #include <mdspan>
 #endif
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <iai/bindings.hpp>
 #include <iai/md_copy.hpp>
 #include <layout_tiled/layout_ltl.hpp>
@@ -70,7 +71,7 @@ public:
   }
 };
 
-TEST(iai_md_copy, compile_time_contracts) {
+TEST_CASE("iai-md-copy.compile-time-contracts", "[iai-md-copy]") {
   using Mat      = std::mdspan<double, std::dextents<std::size_t, 2>>;
   using ConstMat = std::mdspan<const double, std::dextents<std::size_t, 2>>;
   using Vec      = std::mdspan<double, std::dextents<std::size_t, 1>>;
@@ -106,7 +107,7 @@ TEST(iai_md_copy, compile_time_contracts) {
 }
 
 template <class Layout>
-void verify_bulk_memcpy_layout() {
+auto verify_bulk_memcpy_layout() -> void {
   constexpr std::size_t M = 16;
   constexpr std::size_t N = 12;
   using Exts              = std::dextents<std::size_t, 2>;
@@ -125,17 +126,17 @@ void verify_bulk_memcpy_layout() {
     }
   }
 
-  EXPECT_EQ(
-    iai::detail::inspect_md_copy_path(iai::out<I, J>(dst), iai::in<I, J>(src)),
-    iai::detail::md_copy_path::bulk_memcpy
+  CHECK(
+    iai::detail::inspect_md_copy_path(iai::out<I, J>(dst), iai::in<I, J>(src))
+    == iai::detail::md_copy_path::bulk_memcpy
   );
-  EXPECT_EQ(iai::detail::inspect_md_copy_path(dst, csrc), iai::detail::md_copy_path::bulk_memcpy);
+  CHECK(iai::detail::inspect_md_copy_path(dst, csrc) == iai::detail::md_copy_path::bulk_memcpy);
 
   // Projected copy.
   iai::md_copy(iai::out<I, J>(dst), iai::in<I, J>(csrc));
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((dst[i, j]), (src[i, j]));
+      CHECK_THAT((dst[i, j]), Catch::Matchers::WithinULP((src[i, j]), 4));
     }
   }
 
@@ -144,7 +145,7 @@ void verify_bulk_memcpy_layout() {
   iai::md_copy(dst, src);
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((dst[i, j]), (src[i, j]));
+      CHECK_THAT((dst[i, j]), Catch::Matchers::WithinULP((src[i, j]), 4));
     }
   }
 
@@ -152,12 +153,12 @@ void verify_bulk_memcpy_layout() {
   iai::md_copy(dst, dst);
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((dst[i, j]), (src[i, j]));
+      CHECK_THAT((dst[i, j]), Catch::Matchers::WithinULP((src[i, j]), 4));
     }
   }
 }
 
-TEST(iai_md_copy, bulk_memcpy_all_dense_layouts_and_large_buffer) {
+TEST_CASE("iai-md-copy.bulk-memcpy-all-dense-layouts-and-large-buffer", "[iai-md-copy]") {
   verify_bulk_memcpy_layout<std::layout_right>();
   verify_bulk_memcpy_layout<std::layout_left>();
   verify_bulk_memcpy_layout<layout_tiled::layout_rtr<4, 4>>();
@@ -175,14 +176,14 @@ TEST(iai_md_copy, bulk_memcpy_all_dense_layouts_and_large_buffer) {
   }
   const std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<8, 8>> src(src_buf.data(), M, N);
   const std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<8, 8>> dst(dst_buf.data(), M, N);
-  EXPECT_EQ(iai::detail::inspect_md_copy_path(dst, src), iai::detail::md_copy_path::bulk_memcpy);
+  CHECK(iai::detail::inspect_md_copy_path(dst, src) == iai::detail::md_copy_path::bulk_memcpy);
   iai::md_copy(dst, src);
   for (std::size_t idx = 0; idx < M * N; ++idx) {
-    EXPECT_DOUBLE_EQ(dst_buf[idx], src_buf[idx]);
+    CHECK_THAT(dst_buf[idx], Catch::Matchers::WithinULP(src_buf[idx], 4));
   }
 }
 
-TEST(iai_md_copy, layout_conversion_retiling_transpose_and_type_conversion) {
+TEST_CASE("iai-md-copy.layout-conversion-retiling-transpose-and-type-conversion", "[iai-md-copy]") {
   constexpr std::size_t M = 24;
   constexpr std::size_t N = 24;
   std::vector<double> row_buf(M * N);
@@ -204,57 +205,57 @@ TEST(iai_md_copy, layout_conversion_retiling_transpose_and_type_conversion) {
   }
 
   // 1. Direct mdspan layout conversion: layout_right -> layout_rtr<4, 6>.
-  EXPECT_EQ(iai::detail::inspect_md_copy_path(t46, row), iai::detail::md_copy_path::map_conversion);
+  CHECK(iai::detail::inspect_md_copy_path(t46, row) == iai::detail::md_copy_path::map_conversion);
   iai::md_copy(t46, row);
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((t46[i, j]), (row[i, j]));
+      CHECK_THAT((t46[i, j]), Catch::Matchers::WithinULP((row[i, j]), 4));
     }
   }
 
   // 2. Non-divisible retiling + outer/inner order change: layout_rtr<4, 6> -> layout_ltl<6, 4>.
-  EXPECT_EQ(iai::detail::inspect_md_copy_path(t64, t46), iai::detail::md_copy_path::map_conversion);
+  CHECK(iai::detail::inspect_md_copy_path(t64, t46) == iai::detail::md_copy_path::map_conversion);
   iai::md_copy(t64, t46);
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((t64[i, j]), (row[i, j]));
+      CHECK_THAT((t64[i, j]), Catch::Matchers::WithinULP((row[i, j]), 4));
     }
   }
 
   // 3. Projected transpose: out<J, I>(tr), in<I, J>(t64).
-  EXPECT_EQ(
-    iai::detail::inspect_md_copy_path(iai::out<J, I>(tr), iai::in<I, J>(t64)),
-    iai::detail::md_copy_path::map_conversion
+  CHECK(
+    iai::detail::inspect_md_copy_path(iai::out<J, I>(tr), iai::in<I, J>(t64))
+    == iai::detail::md_copy_path::map_conversion
   );
   iai::md_copy(iai::out<J, I>(tr), iai::in<I, J>(t64));
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_DOUBLE_EQ((tr[j, i]), (row[i, j]));
+      CHECK_THAT((tr[j, i]), Catch::Matchers::WithinULP((row[i, j]), 4));
     }
   }
 
   // 4. Cross-type conversion on identical tiled mapping (must NOT memcpy; converts double -> float).
-  EXPECT_EQ(iai::detail::inspect_md_copy_path(flt, t46), iai::detail::md_copy_path::map_conversion);
+  CHECK(iai::detail::inspect_md_copy_path(flt, t46) == iai::detail::md_copy_path::map_conversion);
   iai::md_copy(flt, t46);
   for (std::size_t i = 0; i < M; ++i) {
     for (std::size_t j = 0; j < N; ++j) {
-      EXPECT_FLOAT_EQ((flt[i, j]), static_cast<float>(row[i, j]));
+      CHECK_THAT((flt[i, j]), Catch::Matchers::WithinULP(static_cast<float>(row[i, j]), 4));
     }
   }
 }
 
-TEST(iai_md_copy, non_trivial_types_custom_accessor_and_empty) {
+TEST_CASE("iai-md-copy.non-trivial-types-custom-accessor-and-empty", "[iai-md-copy]") {
   // 1. Non-trivially-copyable type (std::string) must use map_conversion, not memcpy.
   {
     std::vector<std::string> src_buf = {"a", "bb", "ccc", "dddd", "eeeee", "ffffff"};
     std::vector<std::string> dst_buf(6);
     const std::mdspan<std::string, std::dextents<std::size_t, 2>> src(src_buf.data(), 2, 3);
     const std::mdspan<std::string, std::dextents<std::size_t, 2>> dst(dst_buf.data(), 2, 3);
-    EXPECT_EQ(iai::detail::inspect_md_copy_path(dst, src), iai::detail::md_copy_path::map_conversion);
+    CHECK(iai::detail::inspect_md_copy_path(dst, src) == iai::detail::md_copy_path::map_conversion);
     iai::md_copy(dst, src);
     for (std::size_t i = 0; i < 2; ++i) {
       for (std::size_t j = 0; j < 3; ++j) {
-        EXPECT_EQ((dst[i, j]), (src[i, j]));
+        CHECK((dst[i, j]) == (src[i, j]));
       }
     }
   }
@@ -275,7 +276,7 @@ TEST(iai_md_copy, non_trivial_types_custom_accessor_and_empty) {
     iai::md_copy(dst, src);
     for (std::size_t i = 0; i < 4; ++i) {
       for (std::size_t j = 0; j < 4; ++j) {
-        EXPECT_EQ((dst[i, j].value()), (src[i, j].value()));
+        CHECK((dst[i, j].value()) == (src[i, j].value()));
       }
     }
   }
@@ -293,12 +294,12 @@ TEST(iai_md_copy, non_trivial_types_custom_accessor_and_empty) {
       src(src_buf.data(), map, CountingAccessor<double>{&reads});
     const std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<4, 4>, CountingAccessor<double>>
       dst(dst_buf.data(), map, CountingAccessor<double>{&writes});
-    EXPECT_EQ(iai::detail::inspect_md_copy_path(dst, src), iai::detail::md_copy_path::map_conversion);
+    CHECK(iai::detail::inspect_md_copy_path(dst, src) == iai::detail::md_copy_path::map_conversion);
     iai::md_copy(dst, src);
-    EXPECT_EQ(reads.load(), 16U);
-    EXPECT_EQ(writes.load(), 16U);
+    CHECK(reads.load() == 16U);
+    CHECK(writes.load() == 16U);
     for (double v : dst_buf) {
-      EXPECT_DOUBLE_EQ(v, 4.5);
+      CHECK_THAT(v, Catch::Matchers::WithinULP(4.5, 4));
     }
   }
 
@@ -311,7 +312,7 @@ TEST(iai_md_copy, non_trivial_types_custom_accessor_and_empty) {
 }
 
 #if defined(LAYOUT_TILED_HAS_SUBMDSPAN)
-TEST(iai_md_copy, submdspan_and_strided_views) {
+TEST_CASE("iai-md-copy.submdspan-and-strided-views", "[iai-md-copy]") {
   constexpr std::size_t M = 16;
   constexpr std::size_t N = 16;
   using TSpan             = std::mdspan<double, std::dextents<std::size_t, 2>, layout_tiled::layout_rtr<4, 4>>;
@@ -331,11 +332,11 @@ TEST(iai_md_copy, submdspan_and_strided_views) {
     const auto sub_src = std::submdspan(src, std::pair{1, 13}, std::pair{2, 14});
     std::vector<double> dense_buf(std::size_t{12} * 12, 0.0);
     const std::mdspan<double, std::dextents<std::size_t, 2>> dense_dst(dense_buf.data(), 12, 12);
-    EXPECT_EQ(iai::detail::inspect_md_copy_path(dense_dst, sub_src), iai::detail::md_copy_path::map_conversion);
+    CHECK(iai::detail::inspect_md_copy_path(dense_dst, sub_src) == iai::detail::md_copy_path::map_conversion);
     iai::md_copy(dense_dst, sub_src);
     for (std::size_t i = 0; i < 12; ++i) {
       for (std::size_t j = 0; j < 12; ++j) {
-        EXPECT_DOUBLE_EQ((dense_dst[i, j]), (src[i + 1, j + 2]));
+        CHECK_THAT((dense_dst[i, j]), Catch::Matchers::WithinULP((src[i + 1, j + 2]), 4));
       }
     }
   }
@@ -344,11 +345,11 @@ TEST(iai_md_copy, submdspan_and_strided_views) {
   {
     const auto sub_src = std::submdspan(src, std::pair{1, 11}, std::pair{2, 12});
     const auto sub_dst = std::submdspan(dst, std::pair{3, 13}, std::pair{1, 11});
-    EXPECT_EQ(iai::detail::inspect_md_copy_path(sub_dst, sub_src), iai::detail::md_copy_path::map_conversion);
+    CHECK(iai::detail::inspect_md_copy_path(sub_dst, sub_src) == iai::detail::md_copy_path::map_conversion);
     iai::md_copy(sub_dst, sub_src);
     for (std::size_t i = 0; i < 10; ++i) {
       for (std::size_t j = 0; j < 10; ++j) {
-        EXPECT_DOUBLE_EQ((sub_dst[i, j]), (sub_src[i, j]));
+        CHECK_THAT((sub_dst[i, j]), Catch::Matchers::WithinULP((sub_src[i, j]), 4));
       }
     }
   }
@@ -365,7 +366,7 @@ TEST(iai_md_copy, submdspan_and_strided_views) {
     iai::md_copy(out_v, strided_src);
     for (std::size_t i = 0; i < 6; ++i) {
       for (std::size_t j = 0; j < 7; ++j) {
-        EXPECT_DOUBLE_EQ((out_v[i, j]), (strided_src[i, j]));
+        CHECK_THAT((out_v[i, j]), Catch::Matchers::WithinULP((strided_src[i, j]), 4));
       }
     }
   }

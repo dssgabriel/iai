@@ -10,13 +10,14 @@
 #include <mdspan>
 #endif
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
 #include <layout_tiled/detail/common.hpp>
 #include <layout_tiled/layout_ltl.hpp>
 #include <layout_tiled/layout_ltr.hpp>
 #include <layout_tiled/layout_rtl.hpp>
 #include <layout_tiled/layout_rtr.hpp>
 
+#include "check_assertion.hpp"
 #include "test_common.hpp"
 
 namespace {
@@ -74,7 +75,7 @@ static_assert(tile_offset_split_constraints_hold<layout_tiled::layout_ltr>());
 static_assert(tile_offset_split_constraints_hold<layout_tiled::layout_rtl>());
 static_assert(tile_offset_split_constraints_hold<layout_tiled::layout_rtr>());
 
-template <template <size_t...> class Layout, bool OuterLeft, bool InnerLeft, class IndexType, size_t... TileExtents>
+template <template <size_t...> class Layout, class IndexType, size_t... TileExtents>
 constexpr auto verify_mapping_matches_reference(std::array<IndexType, sizeof...(TileExtents)> dims) -> bool {
   constexpr size_t rank = sizeof...(TileExtents);
   using extents_type    = std::dextents<IndexType, rank>;
@@ -86,10 +87,10 @@ constexpr auto verify_mapping_matches_reference(std::array<IndexType, sizeof...(
     ref_extents[r] = static_cast<size_t>(static_cast<std::make_unsigned_t<IndexType>>(dims[r]));
   }
 
-  auto check_all = [&]<size_t... Is>(std::index_sequence<Is...>) -> bool {
+  auto check_all = [&]<size_t... Is>(std::index_sequence<Is...>) {
     std::array<size_t, rank> coords{};
     while (true) {
-      const size_t expected = tiled_offset<OuterLeft, InnerLeft, TileExtents...>({ref_extents, coords});
+      const size_t expected = tiled_offset<Layout, TileExtents...>({ref_extents, coords});
       const auto actual     = mapping(static_cast<IndexType>(coords[Is])...);
       const auto outer      = mapping.tile_offset_outer(static_cast<IndexType>(coords[Is])...);
       const auto inner      = mapping.tile_offset_inner(static_cast<IndexType>(coords[Is])...);
@@ -117,56 +118,48 @@ constexpr auto verify_mapping_matches_reference(std::array<IndexType, sizeof...(
   return check_all(std::make_index_sequence<rank>{});
 }
 
-template <template <size_t...> class Layout, bool OuterLeft, bool InnerLeft>
+template <template <size_t...> class Layout>
 constexpr auto verify_degenerate_tile_cases() -> bool {
-  return verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, int, 1>({7})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, int, 1, 7>({3, 14})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, int, 7, 1>({14, 3})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, int, 1, 1, 7>({2, 3, 14})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, int, 7, 1, 1>({14, 3, 2})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, int, 1, 2, 1>({3, 4, 5})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, int, 2, 1, 3>({4, 3, 6});
+  return verify_mapping_matches_reference<Layout, int, 1>({7})
+         && verify_mapping_matches_reference<Layout, int, 1, 7>({3, 14})
+         && verify_mapping_matches_reference<Layout, int, 7, 1>({14, 3})
+         && verify_mapping_matches_reference<Layout, int, 1, 1, 7>({2, 3, 14})
+         && verify_mapping_matches_reference<Layout, int, 7, 1, 1>({14, 3, 2})
+         && verify_mapping_matches_reference<Layout, int, 1, 2, 1>({3, 4, 5})
+         && verify_mapping_matches_reference<Layout, int, 2, 1, 3>({4, 3, 6});
 }
 
-template <template <size_t...> class Layout, bool OuterLeft, bool InnerLeft>
+template <template <size_t...> class Layout>
 constexpr auto verify_int8_boundary_cases() -> bool {
-  return verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, std::int8_t, 1, 1>({127, 1})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, std::int8_t, 3, 2>({63, 2})
-         && verify_mapping_matches_reference<Layout, OuterLeft, InnerLeft, std::int8_t, 2, 2, 5>({6, 4, 5});
+  return verify_mapping_matches_reference<Layout, std::int8_t, 1, 1>({127, 1})
+         && verify_mapping_matches_reference<Layout, std::int8_t, 3, 2>({63, 2})
+         && verify_mapping_matches_reference<Layout, std::int8_t, 2, 2, 5>({6, 4, 5});
 }
 
-static_assert(verify_degenerate_tile_cases<layout_tiled::layout_ltl, true, true>());
-static_assert(verify_degenerate_tile_cases<layout_tiled::layout_ltr, true, false>());
-static_assert(verify_degenerate_tile_cases<layout_tiled::layout_rtl, false, true>());
-static_assert(verify_degenerate_tile_cases<layout_tiled::layout_rtr, false, false>());
+static_assert(verify_degenerate_tile_cases<layout_tiled::layout_ltl>());
+static_assert(verify_degenerate_tile_cases<layout_tiled::layout_ltr>());
+static_assert(verify_degenerate_tile_cases<layout_tiled::layout_rtl>());
+static_assert(verify_degenerate_tile_cases<layout_tiled::layout_rtr>());
 
-static_assert(verify_int8_boundary_cases<layout_tiled::layout_ltl, true, true>());
-static_assert(verify_int8_boundary_cases<layout_tiled::layout_ltr, true, false>());
-static_assert(verify_int8_boundary_cases<layout_tiled::layout_rtl, false, true>());
-static_assert(verify_int8_boundary_cases<layout_tiled::layout_rtr, false, false>());
+static_assert(verify_int8_boundary_cases<layout_tiled::layout_ltl>());
+static_assert(verify_int8_boundary_cases<layout_tiled::layout_ltr>());
+static_assert(verify_int8_boundary_cases<layout_tiled::layout_rtl>());
+static_assert(verify_int8_boundary_cases<layout_tiled::layout_rtr>());
 
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltl, true, true, std::uint8_t, 3, 1>({15, 17}));
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltr, true, false, std::uint8_t, 3, 1>({15, 17}));
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtl, false, true, std::uint8_t, 3, 1>({15, 17}));
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtr, false, false, std::uint8_t, 3, 1>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltl, std::uint8_t, 3, 1>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltr, std::uint8_t, 3, 1>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtl, std::uint8_t, 3, 1>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtr, std::uint8_t, 3, 1>({15, 17}));
 
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltl, true, true, std::uint8_t, 1, 17>({15, 17}));
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltr, true, false, std::uint8_t, 1, 17>({15, 17}));
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtl, false, true, std::uint8_t, 1, 17>({15, 17}));
-static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtr, false, false, std::uint8_t, 1, 17>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltl, std::uint8_t, 1, 17>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltr, std::uint8_t, 1, 17>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtl, std::uint8_t, 1, 17>({15, 17}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtr, std::uint8_t, 1, 17>({15, 17}));
 
-static_assert(
-  verify_mapping_matches_reference<layout_tiled::layout_ltl, true, true, std::uint8_t, 1, 5, 3>({17, 5, 3})
-);
-static_assert(
-  verify_mapping_matches_reference<layout_tiled::layout_ltr, true, false, std::uint8_t, 1, 5, 3>({17, 5, 3})
-);
-static_assert(
-  verify_mapping_matches_reference<layout_tiled::layout_rtl, false, true, std::uint8_t, 1, 5, 3>({17, 5, 3})
-);
-static_assert(
-  verify_mapping_matches_reference<layout_tiled::layout_rtr, false, false, std::uint8_t, 1, 5, 3>({17, 5, 3})
-);
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltl, std::uint8_t, 1, 5, 3>({17, 5, 3}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_ltr, std::uint8_t, 1, 5, 3>({17, 5, 3}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtl, std::uint8_t, 1, 5, 3>({17, 5, 3}));
+static_assert(verify_mapping_matches_reference<layout_tiled::layout_rtr, std::uint8_t, 1, 5, 3>({17, 5, 3}));
 
 template <template <size_t...> class Layout>
 auto required_span_size_of_large_empty_mapping() -> int {
@@ -282,97 +275,109 @@ auto convert_with_truncating_extent() -> void {
 
 } // namespace
 
-TEST(common, zero_extent_prevents_span_size_overflow) {
-  EXPECT_EQ(required_span_size_of_large_empty_mapping<layout_tiled::layout_ltl>(), 0);
-  EXPECT_EQ(required_span_size_of_large_empty_mapping<layout_tiled::layout_ltr>(), 0);
-  EXPECT_EQ(required_span_size_of_large_empty_mapping<layout_tiled::layout_rtl>(), 0);
-  EXPECT_EQ(required_span_size_of_large_empty_mapping<layout_tiled::layout_rtr>(), 0);
+TEST_CASE("common.zero-extent-prevents-span-size-overflow", "[common]") {
+  CHECK(required_span_size_of_large_empty_mapping<layout_tiled::layout_ltl>() == 0);
+  CHECK(required_span_size_of_large_empty_mapping<layout_tiled::layout_ltr>() == 0);
+  CHECK(required_span_size_of_large_empty_mapping<layout_tiled::layout_rtl>() == 0);
+  CHECK(required_span_size_of_large_empty_mapping<layout_tiled::layout_rtr>() == 0);
 }
 
 #if !defined(NDEBUG)
-TEST(common, converting_constructor_rejects_unrepresentable_span_size) {
-  EXPECT_DEATH(
-    convert_to_unrepresentable_span_size<layout_tiled::layout_ltl>(),
+TEST_CASE("common.converting-constructor-rejects-unrepresentable-span-size", "[common]") {
+  check_assertion(
+    convert_to_unrepresentable_span_size<layout_tiled::layout_ltl>,
     "required_span_size_is_representable"
   );
-  EXPECT_DEATH(
-    convert_to_unrepresentable_span_size<layout_tiled::layout_ltr>(),
+  check_assertion(
+    convert_to_unrepresentable_span_size<layout_tiled::layout_ltr>,
     "required_span_size_is_representable"
   );
-  EXPECT_DEATH(
-    convert_to_unrepresentable_span_size<layout_tiled::layout_rtl>(),
+  check_assertion(
+    convert_to_unrepresentable_span_size<layout_tiled::layout_rtl>,
     "required_span_size_is_representable"
   );
-  EXPECT_DEATH(
-    convert_to_unrepresentable_span_size<layout_tiled::layout_rtr>(),
+  check_assertion(
+    convert_to_unrepresentable_span_size<layout_tiled::layout_rtr>,
     "required_span_size_is_representable"
   );
 }
 
-TEST(common, direct_constructor_rejects_unrepresentable_span_size) {
-  EXPECT_DEATH(construct_unrepresentable_span_size<layout_tiled::layout_ltl>(), "required_span_size_is_representable");
-  EXPECT_DEATH(construct_unrepresentable_span_size<layout_tiled::layout_ltr>(), "required_span_size_is_representable");
-  EXPECT_DEATH(construct_unrepresentable_span_size<layout_tiled::layout_rtl>(), "required_span_size_is_representable");
-  EXPECT_DEATH(construct_unrepresentable_span_size<layout_tiled::layout_rtr>(), "required_span_size_is_representable");
+TEST_CASE("common.direct-constructor-rejects-unrepresentable-span-size", "[common]") {
+  check_assertion(
+    construct_unrepresentable_span_size<layout_tiled::layout_ltl>,
+    "required_span_size_is_representable"
+  );
+  check_assertion(
+    construct_unrepresentable_span_size<layout_tiled::layout_ltr>,
+    "required_span_size_is_representable"
+  );
+  check_assertion(
+    construct_unrepresentable_span_size<layout_tiled::layout_rtl>,
+    "required_span_size_is_representable"
+  );
+  check_assertion(
+    construct_unrepresentable_span_size<layout_tiled::layout_rtr>,
+    "required_span_size_is_representable"
+  );
 }
 
-TEST(common, direct_constructor_rejects_nondivisible_extents) {
-  EXPECT_DEATH(construct_nondivisible_extents<layout_tiled::layout_ltl>(), "tile_extents_are_multiples_of_extents");
-  EXPECT_DEATH(construct_nondivisible_extents<layout_tiled::layout_ltr>(), "tile_extents_are_multiples_of_extents");
-  EXPECT_DEATH(construct_nondivisible_extents<layout_tiled::layout_rtl>(), "tile_extents_are_multiples_of_extents");
-  EXPECT_DEATH(construct_nondivisible_extents<layout_tiled::layout_rtr>(), "tile_extents_are_multiples_of_extents");
+TEST_CASE("common.direct-constructor-rejects-nondivisible-extents", "[common]") {
+  check_assertion(construct_nondivisible_extents<layout_tiled::layout_ltl>, "tile_extents_are_multiples_of_extents");
+  check_assertion(construct_nondivisible_extents<layout_tiled::layout_ltr>, "tile_extents_are_multiples_of_extents");
+  check_assertion(construct_nondivisible_extents<layout_tiled::layout_rtl>, "tile_extents_are_multiples_of_extents");
+  check_assertion(construct_nondivisible_extents<layout_tiled::layout_rtr>, "tile_extents_are_multiples_of_extents");
 }
 
-TEST(common, out_of_bounds_truncating_and_negative_indices_rejected) {
+TEST_CASE("common.out-of-bounds-truncating-and-negative-indices-rejected", "[common]") {
   using u8_extents_t = std::dextents<std::uint8_t, 2>;
   using u8_mapping_t = layout_tiled::layout_rtr<2, 3>::mapping<u8_extents_t>;
   const u8_mapping_t m_u8(u8_extents_t(4, 6));
-  EXPECT_DEATH(static_cast<void>(m_u8(256, 0)), "out of bounds");
-  EXPECT_DEATH(static_cast<void>(m_u8.tile_offset_outer(256, 0)), "out of bounds");
-  EXPECT_DEATH(static_cast<void>(m_u8.tile_offset_inner(256, 0)), "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_u8(256, 0)); }, "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_u8.tile_offset_outer(256, 0)); }, "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_u8.tile_offset_inner(256, 0)); }, "out of bounds");
 
   using sz_extents_t = std::dextents<size_t, 2>;
   using sz_mapping_t = layout_tiled::layout_ltl<2, 3>::mapping<sz_extents_t>;
   const sz_mapping_t m_sz(sz_extents_t(4, 6));
-  EXPECT_DEATH(static_cast<void>(m_sz(-1, 0)), "out of bounds");
-  EXPECT_DEATH(static_cast<void>(m_sz.tile_offset_outer(-1, 0)), "out of bounds");
-  EXPECT_DEATH(static_cast<void>(m_sz.tile_offset_inner(-1, 0)), "out of bounds");
-  EXPECT_DEATH(static_cast<void>(m_sz.tile_offset_outer(4, 0)), "out of bounds");
-  EXPECT_DEATH(static_cast<void>(m_sz.tile_offset_inner(0, 6)), "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_sz(-1, 0)); }, "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_sz.tile_offset_outer(-1, 0)); }, "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_sz.tile_offset_inner(-1, 0)); }, "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_sz.tile_offset_outer(4, 0)); }, "out of bounds");
+  check_assertion([&]() { static_cast<void>(m_sz.tile_offset_inner(0, 6)); }, "out of bounds");
 }
 
-TEST(common, negative_dynamic_extents_and_narrowing_conversion_rejected) {
-  EXPECT_DEATH(construct_zero_and_negative_extents<layout_tiled::layout_ltl>(), "");
-  EXPECT_DEATH(construct_zero_and_negative_extents<layout_tiled::layout_ltr>(), "");
-  EXPECT_DEATH(construct_zero_and_negative_extents<layout_tiled::layout_rtl>(), "");
-  EXPECT_DEATH(construct_zero_and_negative_extents<layout_tiled::layout_rtr>(), "");
+namespace {
+template <template <size_t...> class Layout>
+auto check_invalid_dynamic_extents() -> void {
+  // A checked mdspan implementation may reject the extent before the mapping sees it.
+  check_assertion(construct_zero_and_negative_extents<Layout>, "required_span_size_is_representable", "nonnegative");
+  check_assertion(
+    construct_negative_and_positive_extents<Layout>,
+    "required_span_size_is_representable",
+    "nonnegative"
+  );
+  check_assertion(convert_with_truncating_extent<Layout>, "other_extents_in_range", "extent_is_representable");
+}
+} // namespace
 
-  EXPECT_DEATH(construct_negative_and_positive_extents<layout_tiled::layout_ltl>(), "");
-  EXPECT_DEATH(construct_negative_and_positive_extents<layout_tiled::layout_ltr>(), "");
-  EXPECT_DEATH(construct_negative_and_positive_extents<layout_tiled::layout_rtl>(), "");
-  EXPECT_DEATH(construct_negative_and_positive_extents<layout_tiled::layout_rtr>(), "");
-
-  EXPECT_DEATH(
-    convert_with_truncating_extent<layout_tiled::layout_ltl>(),
-    "other_extents_in_range|extent_is_representable"
-  );
-  EXPECT_DEATH(
-    convert_with_truncating_extent<layout_tiled::layout_ltr>(),
-    "other_extents_in_range|extent_is_representable"
-  );
-  EXPECT_DEATH(
-    convert_with_truncating_extent<layout_tiled::layout_rtl>(),
-    "other_extents_in_range|extent_is_representable"
-  );
-  EXPECT_DEATH(
-    convert_with_truncating_extent<layout_tiled::layout_rtr>(),
-    "other_extents_in_range|extent_is_representable"
-  );
+TEST_CASE("common.negative-dynamic-extents-and-narrowing-conversion-rejected", "[common]") {
+  SECTION("ltl") {
+    check_invalid_dynamic_extents<layout_tiled::layout_ltl>();
+  }
+  SECTION("ltr") {
+    check_invalid_dynamic_extents<layout_tiled::layout_ltr>();
+  }
+  SECTION("rtl") {
+    check_invalid_dynamic_extents<layout_tiled::layout_rtl>();
+  }
+  SECTION("rtr") {
+    check_invalid_dynamic_extents<layout_tiled::layout_rtr>();
+  }
 }
 #endif
 
-TEST(common, narrow_and_signed_index_types) {
-  auto check_narrow = []<template <size_t...> class Layout>() -> void {
+TEST_CASE("common.narrow-and-signed-index-types", "[common]") {
+  auto check_narrow = []<template <size_t...> class Layout>() {
     using i8_ext_t  = std::dextents<std::int8_t, 2>;
     using u8_ext_t  = std::dextents<std::uint8_t, 2>;
     using int_ext_t = std::dextents<int, 2>;
@@ -381,22 +386,22 @@ TEST(common, narrow_and_signed_index_types) {
     const typename Layout<2, 3>::template mapping<u8_ext_t> m_u8(u8_ext_t(4, 6));
     const typename Layout<2, 3>::template mapping<int_ext_t> m_int(int_ext_t(4, 6));
 
-    EXPECT_GT(m_int.tstride(0), 0);
-    EXPECT_GT(m_int.tstride(1), 0);
-    EXPECT_GT(m_i8.tstride(0), std::int8_t{0});
-    EXPECT_GT(m_u8.tstride(1), std::uint8_t{0});
+    CHECK(m_int.tstride(0) > 0);
+    CHECK(m_int.tstride(1) > 0);
+    CHECK(m_i8.tstride(0) > std::int8_t{0});
+    CHECK(m_u8.tstride(1) > std::uint8_t{0});
 
     const typename Layout<2, 3>::template mapping<i8_ext_t> s_i8(i8_ext_t(2, 3));
     const typename Layout<2, 3>::template mapping<u8_ext_t> s_u8(u8_ext_t(2, 3));
-    EXPECT_TRUE(s_i8.is_strided());
-    EXPECT_TRUE(s_u8.is_strided());
-    EXPECT_GT(s_i8.stride(0), std::int8_t{0});
-    EXPECT_GT(s_u8.stride(1), std::uint8_t{0});
+    CHECK(s_i8.is_strided());
+    CHECK(s_u8.is_strided());
+    CHECK(s_i8.stride(0) > std::int8_t{0});
+    CHECK(s_u8.stride(1) > std::uint8_t{0});
 
     for (std::int8_t i = 0; i < 4; ++i) {
       for (std::int8_t j = 0; j < 6; ++j) {
-        EXPECT_EQ(static_cast<int>(m_i8(i, j)), m_int(i, j));
-        EXPECT_EQ(static_cast<int>(m_u8(static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(j))), m_int(i, j));
+        CHECK(static_cast<int>(m_i8(i, j)) == m_int(i, j));
+        CHECK(static_cast<int>(m_u8(static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(j))) == m_int(i, j));
       }
     }
   };
@@ -406,42 +411,36 @@ TEST(common, narrow_and_signed_index_types) {
   check_narrow.template operator()<layout_tiled::layout_rtr>();
 }
 
-TEST(common, reference_equivalence_non_pow2_and_split_offsets) {
-  EXPECT_TRUE((verify_mapping_matches_reference<layout_tiled::layout_ltl, true, true, int, 3, 5, 7>({6, 10, 14})));
-  EXPECT_TRUE((verify_mapping_matches_reference<layout_tiled::layout_ltr, true, false, int, 3, 5, 7>({6, 10, 14})));
-  EXPECT_TRUE((verify_mapping_matches_reference<layout_tiled::layout_rtl, false, true, int, 3, 5, 7>({6, 10, 14})));
-  EXPECT_TRUE((verify_mapping_matches_reference<layout_tiled::layout_rtr, false, false, int, 3, 5, 7>({6, 10, 14})));
+TEST_CASE("common.reference-equivalence-non-pow2-and-split-offsets", "[common]") {
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_ltl, int, 3, 5, 7>({6, 10, 14})));
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_ltr, int, 3, 5, 7>({6, 10, 14})));
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_rtl, int, 3, 5, 7>({6, 10, 14})));
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_rtr, int, 3, 5, 7>({6, 10, 14})));
 
-  EXPECT_TRUE((verify_mapping_matches_reference<layout_tiled::layout_ltl, true, true, int, 2, 3, 2, 3>({4, 6, 4, 6})));
-  EXPECT_TRUE(
-    (verify_mapping_matches_reference<layout_tiled::layout_ltr, true, false, int, 2, 3, 2, 3>({4, 6, 4, 6}))
-  );
-  EXPECT_TRUE(
-    (verify_mapping_matches_reference<layout_tiled::layout_rtl, false, true, int, 2, 3, 2, 3>({4, 6, 4, 6}))
-  );
-  EXPECT_TRUE(
-    (verify_mapping_matches_reference<layout_tiled::layout_rtr, false, false, int, 2, 3, 2, 3>({4, 6, 4, 6}))
-  );
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_ltl, int, 2, 3, 2, 3>({4, 6, 4, 6})));
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_ltr, int, 2, 3, 2, 3>({4, 6, 4, 6})));
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_rtl, int, 2, 3, 2, 3>({4, 6, 4, 6})));
+  CHECK((verify_mapping_matches_reference<layout_tiled::layout_rtr, int, 2, 3, 2, 3>({4, 6, 4, 6})));
 }
 
-TEST(common, tile_offset_split_custom_and_bool_char_indices) {
-  auto check_layout = []<template <size_t...> class Layout>() -> void {
+TEST_CASE("common.tile-offset-split-custom-and-bool-char-indices", "[common]") {
+  auto check_layout = []<template <size_t...> class Layout>() {
     using extents_t = std::dextents<int, 2>;
     const typename Layout<2, 3>::template mapping<extents_t> mapping(extents_t(4, 6));
 
     const int expected = mapping(3, 5);
-    EXPECT_EQ(
+    CHECK(
       mapping.tile_offset_outer(MoveOnlyIdx(3), RvalueOnlyIdx(5))
-        + mapping.tile_offset_inner(MoveOnlyIdx(3), RvalueOnlyIdx(5)),
-      expected
+        + mapping.tile_offset_inner(MoveOnlyIdx(3), RvalueOnlyIdx(5))
+      == expected
     );
     IntTypeNC row(3);
     IntTypeNC col(5);
-    EXPECT_EQ(mapping.tile_offset_outer(row, col) + mapping.tile_offset_inner(row, col), expected);
+    CHECK(mapping.tile_offset_outer(row, col) + mapping.tile_offset_inner(row, col) == expected);
 
-    EXPECT_EQ(mapping(false, true), mapping(0, 1));
-    EXPECT_EQ(mapping(true, false), mapping(1, 0));
-    EXPECT_EQ(mapping(char{2}, char{4}), mapping(2, 4));
+    CHECK(mapping(false, true) == mapping(0, 1));
+    CHECK(mapping(true, false) == mapping(1, 0));
+    CHECK(mapping(char{2}, char{4}) == mapping(2, 4));
   };
   check_layout.template operator()<layout_tiled::layout_ltl>();
   check_layout.template operator()<layout_tiled::layout_ltr>();
@@ -449,7 +448,7 @@ TEST(common, tile_offset_split_custom_and_bool_char_indices) {
   check_layout.template operator()<layout_tiled::layout_rtr>();
 }
 
-TEST(common, stridedness_and_global_stride_semantics) {
+TEST_CASE("common.stridedness-and-global-stride-semantics", "[common]") {
   // Static is_always_strided() guarantees
   static_assert(layout_tiled::layout_rtr<4>::mapping<std::dextents<size_t, 1>>::is_always_strided());
   static_assert(layout_tiled::layout_ltl<4>::mapping<std::dextents<size_t, 1>>::is_always_strided());
@@ -482,7 +481,7 @@ TEST(common, stridedness_and_global_stride_semantics) {
                 std::extents<size_t, std::dynamic_extent, std::dynamic_extent, 4>>::is_always_strided());
 
   // Brute-force affine oracle for 2D mappings across all 4 layouts
-  auto check_2d_oracle = []<template <size_t...> class Layout, size_t T0, size_t T1>(size_t e0, size_t e1) -> void {
+  auto check_2d_oracle = []<template <size_t...> class Layout, size_t T0, size_t T1>(size_t e0, size_t e1) {
     using ext_t = std::dextents<size_t, 2>;
     const typename Layout<T0, T1>::template mapping<ext_t> m(ext_t(e0, e1));
 
@@ -499,17 +498,17 @@ TEST(common, stridedness_and_global_stride_semantics) {
       }
     }
 
-    EXPECT_EQ(m.is_strided(), oracle_strided);
+    CHECK(m.is_strided() == oracle_strided);
     if (m.is_strided()) {
       for (size_t i = 0; i < e0; ++i) {
         for (size_t j = 0; j < e1; ++j) {
-          EXPECT_EQ(m(i, j), i * m.stride(0) + j * m.stride(1));
+          CHECK(m(i, j) == i * m.stride(0) + j * m.stride(1));
         }
       }
     }
   };
 
-  auto check_all_2d = [&]<template <size_t...> class Layout>() -> void {
+  auto check_all_2d = [&]<template <size_t...> class Layout>() {
     for (size_t m0 : {0UL, 1UL, 2UL, 3UL}) {
       for (size_t m1 : {0UL, 1UL, 2UL, 3UL}) {
         check_2d_oracle.template operator()<Layout, 1, 1>(m0, m1);
@@ -526,39 +525,39 @@ TEST(common, stridedness_and_global_stride_semantics) {
 
   // Brute-force affine oracle for 3D mappings across all 4 layouts
   auto check_3d_oracle
-    = []<template <size_t...> class Layout, size_t T0, size_t T1, size_t T2>(size_t e0, size_t e1, size_t e2) -> void {
-    using ext_t = std::dextents<size_t, 3>;
-    const typename Layout<T0, T1, T2>::template mapping<ext_t> m(ext_t(e0, e1, e2));
+    = []<template <size_t...> class Layout, size_t T0, size_t T1, size_t T2>(size_t e0, size_t e1, size_t e2) {
+        using ext_t = std::dextents<size_t, 3>;
+        const typename Layout<T0, T1, T2>::template mapping<ext_t> m(ext_t(e0, e1, e2));
 
-    bool oracle_strided = true;
-    if (e0 > 0 && e1 > 0 && e2 > 0) {
-      const size_t s0 = e0 > 1 ? m(1, 0, 0) : 0;
-      const size_t s1 = e1 > 1 ? m(0, 1, 0) : 0;
-      const size_t s2 = e2 > 1 ? m(0, 0, 1) : 0;
-      for (size_t i = 0; i < e0 && oracle_strided; ++i) {
-        for (size_t j = 0; j < e1 && oracle_strided; ++j) {
-          for (size_t k = 0; k < e2 && oracle_strided; ++k) {
-            if (m(i, j, k) != i * s0 + j * s1 + k * s2) {
-              oracle_strided = false;
+        bool oracle_strided = true;
+        if (e0 > 0 && e1 > 0 && e2 > 0) {
+          const size_t s0 = e0 > 1 ? m(1, 0, 0) : 0;
+          const size_t s1 = e1 > 1 ? m(0, 1, 0) : 0;
+          const size_t s2 = e2 > 1 ? m(0, 0, 1) : 0;
+          for (size_t i = 0; i < e0 && oracle_strided; ++i) {
+            for (size_t j = 0; j < e1 && oracle_strided; ++j) {
+              for (size_t k = 0; k < e2 && oracle_strided; ++k) {
+                if (m(i, j, k) != i * s0 + j * s1 + k * s2) {
+                  oracle_strided = false;
+                }
+              }
             }
           }
         }
-      }
-    }
 
-    EXPECT_EQ(m.is_strided(), oracle_strided);
-    if (m.is_strided()) {
-      for (size_t i = 0; i < e0; ++i) {
-        for (size_t j = 0; j < e1; ++j) {
-          for (size_t k = 0; k < e2; ++k) {
-            EXPECT_EQ(m(i, j, k), i * m.stride(0) + j * m.stride(1) + k * m.stride(2));
+        CHECK(m.is_strided() == oracle_strided);
+        if (m.is_strided()) {
+          for (size_t i = 0; i < e0; ++i) {
+            for (size_t j = 0; j < e1; ++j) {
+              for (size_t k = 0; k < e2; ++k) {
+                CHECK(m(i, j, k) == i * m.stride(0) + j * m.stride(1) + k * m.stride(2));
+              }
+            }
           }
         }
-      }
-    }
-  };
+      };
 
-  auto check_all_3d = [&]<template <size_t...> class Layout>() -> void {
+  auto check_all_3d = [&]<template <size_t...> class Layout>() {
     for (size_t m0 : {1UL, 2UL}) {
       for (size_t m1 : {1UL, 2UL}) {
         for (size_t m2 : {1UL, 2UL}) {
@@ -574,7 +573,7 @@ TEST(common, stridedness_and_global_stride_semantics) {
   check_all_3d.template operator()<layout_tiled::layout_rtr>();
 }
 
-TEST(basic_tiled_mapping, tile_grid_helpers_and_linear_axis_traits) {
+TEST_CASE("basic-tiled-mapping.tile-grid-helpers-and-linear-axis-traits", "[basic-tiled-mapping]") {
   // Linear-axis static traits across layouts, ranks, unit tiles, and static extents
   using dyn1 = std::dextents<size_t, 1>;
   using dyn2 = std::dextents<size_t, 2>;
@@ -643,7 +642,7 @@ TEST(basic_tiled_mapping, tile_grid_helpers_and_linear_axis_traits) {
   static_assert(rtr3_static::is_always_strided());
 
   // Compile-time constexpr verification of tile_grid_* and tile_and_local_coords
-  constexpr auto check_constexpr_3d = []<template <size_t...> class Layout>() consteval -> bool {
+  constexpr auto check_constexpr_3d = []<template <size_t...> class Layout>() consteval {
     using map_t = typename Layout<3, 5, 7>::template mapping<std::extents<size_t, 6, 15, 14>>;
     const map_t m{};
     const auto grid    = m.tile_grid_extents();
@@ -674,28 +673,28 @@ TEST(basic_tiled_mapping, tile_grid_helpers_and_linear_axis_traits) {
   static_assert(check_constexpr_3d.template operator()<layout_tiled::layout_ltl>());
 
   // Exhaustive runtime oracle for non-power-of-two 3D mappings across all 4 layouts
-  auto check_runtime_3d = []<template <size_t...> class Layout>() -> void {
+  auto check_runtime_3d = []<template <size_t...> class Layout>() {
     using map_t = typename Layout<3, 5, 7>::template mapping<dyn3>;
     const map_t m(dyn3(9, 15, 14));
     const auto grid    = m.tile_grid_extents();
     const auto strides = m.tile_grid_strides();
-    EXPECT_EQ(grid, (std::array<size_t, 3>{3, 3, 2}));
-    EXPECT_EQ(strides[0], m.template tile_grid_stride<0>());
-    EXPECT_EQ(strides[1], m.template tile_grid_stride<1>());
-    EXPECT_EQ(strides[2], m.template tile_grid_stride<2>());
+    CHECK(grid == (std::array<size_t, 3>{3, 3, 2}));
+    CHECK(strides[0] == m.template tile_grid_stride<0>());
+    CHECK(strides[1] == m.template tile_grid_stride<1>());
+    CHECK(strides[2] == m.template tile_grid_stride<2>());
 
     for (size_t i = 0; i < 9; ++i) {
       for (size_t j = 0; j < 15; ++j) {
         for (size_t k = 0; k < 14; ++k) {
           const auto split = m.tile_and_local_coords(i, j, k);
-          EXPECT_EQ(split.tile, (std::array<size_t, 3>{i / 3, j / 5, k / 7}));
-          EXPECT_EQ(split.local, (std::array<size_t, 3>{i % 3, j % 5, k % 7}));
+          CHECK(split.tile == (std::array<size_t, 3>{i / 3, j / 5, k / 7}));
+          CHECK(split.local == (std::array<size_t, 3>{i % 3, j % 5, k % 7}));
           const size_t base = m.tile_grid_offset(split.tile[0], split.tile[1], split.tile[2]);
-          EXPECT_EQ(base, m.tile_offset_outer(i, j, k));
-          EXPECT_EQ(base, split.tile[0] * strides[0] + split.tile[1] * strides[1] + split.tile[2] * strides[2]);
+          CHECK(base == m.tile_offset_outer(i, j, k));
+          CHECK(base == split.tile[0] * strides[0] + split.tile[1] * strides[1] + split.tile[2] * strides[2]);
           const size_t inner = split.local[0] * map_t::tstride(0) + split.local[1] * map_t::tstride(1)
                                + split.local[2] * map_t::tstride(2);
-          EXPECT_EQ(base + inner, m(i, j, k));
+          CHECK(base + inner == m(i, j, k));
         }
       }
     }
@@ -716,13 +715,13 @@ TEST(basic_tiled_mapping, tile_grid_helpers_and_linear_axis_traits) {
     };
     using narrow_map = layout_tiled::layout_rtr<2, 3>::mapping<std::dextents<std::uint8_t, 2>>;
     const narrow_map m(std::dextents<std::uint8_t, 2>(6, 9));
-    EXPECT_EQ(m.tile_grid_extents(), (std::array<std::uint8_t, 2>{3, 3}));
-    EXPECT_EQ(m.tile_grid_strides(), (std::array<std::uint8_t, 2>{18, 6}));
-    EXPECT_EQ(m.tile_grid_offset(custom_tile_idx{2}, std::int16_t{1}), std::uint8_t{42});
-    EXPECT_EQ(m.tile_grid_offset(std::uint8_t{2}, std::uint8_t{1}), m(4, 3));
+    CHECK(m.tile_grid_extents() == (std::array<std::uint8_t, 2>{3, 3}));
+    CHECK(m.tile_grid_strides() == (std::array<std::uint8_t, 2>{18, 6}));
+    CHECK(m.tile_grid_offset(custom_tile_idx{2}, std::int16_t{1}) == std::uint8_t{42});
+    CHECK(m.tile_grid_offset(std::uint8_t{2}, std::uint8_t{1}) == m(4, 3));
 
     const narrow_map empty(std::dextents<std::uint8_t, 2>(0, 9));
-    EXPECT_EQ(empty.tile_grid_extents(), (std::array<std::uint8_t, 2>{0, 3}));
-    EXPECT_EQ(empty.tile_grid_strides(), (std::array<std::uint8_t, 2>{18, 6}));
+    CHECK(empty.tile_grid_extents() == (std::array<std::uint8_t, 2>{0, 3}));
+    CHECK(empty.tile_grid_strides() == (std::array<std::uint8_t, 2>{18, 6}));
   }
 }

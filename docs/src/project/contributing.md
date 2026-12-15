@@ -32,6 +32,26 @@ CXX=g++ cmake --workflow --preset bench
 CXX=g++ cmake --workflow --preset bench-checks
 ```
 
+### Test requirements
+
+With `IAI_BUILD_TESTS=ON`, CMake looks for an installed Catch2 v3 package first.
+If none is available, CMake fetches Catch2 v3.16.1 from GitHub using Git.
+Install Catch2 v3 before configuring to avoid this download.
+
+### Filtering tests
+
+CTest discovers the cases in each executable.
+For example, after the `std-debug` workflow, run the stencil cases by name
+or select a single section of the four layout tests.
+
+```bash
+ctest --test-dir build/std -C Debug -R iai-stencil --output-on-failure
+./build/std/tests/layout_tiled/Debug/layout_tiled.tests.layouts '[layouts]' -c stride
+```
+
+Debug builds also check assertion failures in child processes. The static invariant
+checks run at configure time and require the expected compiler diagnostic.
+
 ## Documentation
 
 From the repository root, use `uv` to install the site dependencies in a local environment and build the site.
@@ -59,4 +79,4 @@ Zensical then rebuilds the preview and refreshes the browser tab.
 
 Runnable examples live in [`doc_examples.test.cpp`](../../../tests/layout_tiled/doc_examples.test.cpp).
 Use named snippet regions to include tested source in the site.
-Run the examples from an existing test build with `ctest --test-dir build -C Debug -R DocExamples`.
+Run the examples from an existing test build with `ctest --test-dir build -C Debug -R doc-examples`.

@@ -4,7 +4,7 @@
 #include <concepts>
 #include <cstddef>
 
-#include <gtest/gtest.h>
+#include <catch2/catch_test_macros.hpp>
 #include <iai/tuning.hpp>
 
 namespace {
@@ -70,7 +70,7 @@ using a_view       = std::mdspan<double, chosen::extents_type<1>, chosen::layout
 using b_view       = std::mdspan<const double, chosen::extents_type<2>, chosen::layout_type<2>>;
 using wrong_b_view = std::mdspan<const double, chosen::extents_type<2>, layout_tiled::layout_rtr<8, 4>>;
 
-constexpr auto update = [](double& result, auto x, auto y) -> auto {
+constexpr auto update = [](double& result, auto x, auto y) {
   result += x * y;
 };
 
@@ -81,7 +81,7 @@ concept accepts_recommendation = requires(c_view c, a_view a, B b) {
 static_assert(accepts_recommendation<b_view>);
 static_assert(!accepts_recommendation<wrong_b_view>);
 
-TEST(iai_tuning, recommended_layout_types_execute_the_staged_reduction) {
+TEST_CASE("iai-tuning.recommended-layout-types-execute-the-staged-reduction", "[iai-tuning]") {
   std::array<double, 16UL * 128UL> a_values{};
   std::array<double, 128UL * 32UL> b_values{};
   std::array<double, 16UL * 32UL> c_values{};
@@ -106,12 +106,12 @@ TEST(iai_tuning, recommended_layout_types_execute_the_staged_reduction) {
       for (std::size_t k = 0; k < a.extent(1); ++k) {
         expected += a[i, k] * b[k, j];
       }
-      EXPECT_EQ((c[i, j]), expected);
+      CHECK((c[i, j]) == expected);
     }
   }
 }
 
-TEST(iai_tuning, dynamic_views_check_extents_and_inout_uses_scalar_fallback) {
+TEST_CASE("iai-tuning.dynamic-views-check-extents-and-inout-uses-scalar-fallback", "[iai-tuning]") {
   using selection = decltype(scalar_config);
   std::array<double, 16UL * 128UL> a_values{};
   std::array<double, 128UL * 32UL> b_values{};
@@ -124,13 +124,13 @@ TEST(iai_tuning, dynamic_views_check_extents_and_inout_uses_scalar_fallback) {
   const auto b         = std::mdspan<const double, dyn, selection::layout_type<2>>(b_values.data(), 128, 32);
   const auto c         = std::mdspan<double, dyn, selection::layout_type<0>>(c_values.data(), 16, 32);
   const auto too_small = std::mdspan<double, dyn, selection::layout_type<0>>(c_values.data(), 16, 28);
-  auto run             = [&](auto out) -> auto {
+  auto run             = [&](auto out) {
     iai::md_reduce<K>(tuning::use<scalar_config>(), iai::inout<I, J>(out), iai::in<I, K>(a), iai::in<K, J>(b), update);
   };
-  EXPECT_THROW(run(too_small), std::invalid_argument);
+  CHECK_THROWS_AS(run(too_small), std::invalid_argument);
   run(c);
   for (auto value : c_values) {
-    EXPECT_EQ(value, 775.);
+    CHECK(value == 775.);
   }
 }
 
