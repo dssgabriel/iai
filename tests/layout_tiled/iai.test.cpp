@@ -434,6 +434,25 @@ TEST_CASE("iai.native-tile-ranges-bind-the-origin-once-and-use-affine-outer-stri
   CHECK(last_tile.data_handle() == storage.data() + source.mapping().tile_offset_outer(2, 4));
 }
 
+TEST_CASE("iai.staged-gemm-keeps-the-output-block-across-a-short-final-stage", "[iai][execution]") {
+  // C, A and B tiles hold 8, 16 and 32 doubles. The fixed test policy admits four K tiles per stage.
+  using inputs = std::tuple<cache_lhs_binding, cache_rhs_binding>;
+  // Vary I fastest across output blocks to reuse the larger B tile.
+  constexpr auto order = iai::detail::native_reuse_output_order<cache_output_binding, inputs>();
+  CHECK(order == (std::array<std::size_t, 2>{1, 0}));
+  const auto& schedule = output_reuse_schedule;
+  REQUIRE(schedule.path == iai::detail::native_tiled_reduction_path::staged_fragment);
+  const auto counts = iai::detail::native_tile_block_counts(output_reuse_tile_counts, schedule.block_shape);
+  REQUIRE(counts == (std::array<std::size_t, 3>{2, 4, 2}));
+  const auto first = iai::detail::make_native_tile_block({0, 3, 0}, output_reuse_tile_counts, schedule.block_shape);
+  const auto last  = iai::detail::make_native_tile_block({0, 3, 1}, output_reuse_tile_counts, schedule.block_shape);
+  CHECK(first.begin == (std::array<std::size_t, 3>{0, 3, 0}));
+  CHECK(first.extents == (std::array<std::size_t, 3>{2, 1, 4}));
+  CHECK(last.begin == (std::array<std::size_t, 3>{0, 3, 4}));
+  CHECK(last.extents == (std::array<std::size_t, 3>{2, 1, 3}));
+  CHECK(schedule.block_working_set_bytes == (2 * 8 + 8 * 16 + 4 * 32) * sizeof(double));
+}
+
 TEST_CASE("iai.native-cache-blocks-enumerate-rectangular-tile-groups-and-short-tails", "[iai]") {
   constexpr auto tile_counts  = std::array<std::size_t, 3>{5, 7, 3};
   constexpr auto shape        = iai::detail::native_tile_block_shape<3>{{2, 3, 2}};

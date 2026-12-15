@@ -158,6 +158,19 @@ auto verify_bulk_memcpy_layout() -> void {
   }
 }
 
+TEST_CASE("iai-md-copy.projection-controls-bulk-copy-on-square-tiles", "[iai-md-copy][execution]") {
+  using view = std::mdspan<int, std::extents<std::size_t, 8, 8>, layout_tiled::layout_rtl<2, 2>>;
+  std::array<int, 64> src{}, dst{};
+  const auto output     = iai::out<I, J>(view(dst.data()));
+  const auto same       = iai::in<I, J>(view(src.data()));
+  const auto transposed = iai::in<J, I>(view(src.data()));
+
+  CHECK(iai::detail::inspect_md_copy_path(output, same) == iai::detail::md_copy_path::bulk_memcpy);
+  CHECK(iai::detail::inspect_md_map_path(output, same) == iai::detail::md_map_path::flat_dense);
+  CHECK(iai::detail::inspect_md_copy_path(output, transposed) == iai::detail::md_copy_path::map_conversion);
+  CHECK(iai::detail::inspect_md_map_path(output, transposed) == iai::detail::md_map_path::blocked_conversion);
+}
+
 TEST_CASE("iai-md-copy.bulk-memcpy-all-dense-layouts-and-large-buffer", "[iai-md-copy]") {
   verify_bulk_memcpy_layout<std::layout_right>();
   verify_bulk_memcpy_layout<std::layout_left>();

@@ -26,6 +26,7 @@ nav = [
     { "Motivation and co-design" = "model/motivation.md" },
     { "Physical tiled storage" = "model/tiled-layouts.md" },
     { "Declarative execution" = "model/iai.md" },
+    { "Execution architecture" = "model/architecture.md" },
     { "Performance and storage tuning" = "model/performance.md" },
   ] },
   { "API reference" = [

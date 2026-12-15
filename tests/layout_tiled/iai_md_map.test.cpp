@@ -277,6 +277,24 @@ auto verify_flat_dense_and_broadcast_tiled() -> void {
   }
 }
 
+TEST_CASE("iai-md-map.tile-order-and-inner-order-are-independent", "[iai-md-map][execution]") {
+  using shape = std::extents<std::size_t, 6, 8>;
+  std::array<int, 48> src{}, dst{};
+  const auto input = iai::in<I, J>(std::mdspan<int, shape, std::layout_left>(src.data()));
+  const auto check = [&]<class Layout>(bool outer_left) {
+    using view        = std::mdspan<int, shape, Layout>;
+    const auto output = iai::out<I, J>(view(dst.data()));
+    CHECK(iai::detail::inspect_md_map_path(output, input) == iai::detail::md_map_path::tiled_aligned);
+    CHECK(iai::detail::md_map_view_outer_is_left(output.view()) == outer_left);
+    const auto strides = iai::detail::md_map_binding_strides<decltype(output)>(output);
+    CHECK(strides == (std::array<std::size_t, 2>{1, 2}));
+    const auto order = iai::detail::md_map_choose_inner_order(strides, iai::detail::md_map_view_inner_is_left<view>());
+    CHECK(order == (std::array<std::size_t, 2>{1, 0}));
+  };
+  check.template operator()<layout_tiled::layout_rtl<2, 4>>(false);
+  check.template operator()<layout_tiled::layout_ltl<2, 4>>(true);
+}
+
 TEST_CASE("iai-md-map.flat-dense-and-broadcast-all-layouts", "[iai-md-map]") {
   verify_flat_dense_and_broadcast_tiled<std::layout_right>();
   verify_flat_dense_and_broadcast_tiled<std::layout_left>();
