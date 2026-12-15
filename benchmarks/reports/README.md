@@ -5,6 +5,11 @@ Recorded benchmark, codegen, and assembly analyses for `layout_tiled` and
 and runtime configuration; treat them as point-in-time empirical evidence
 (retained until superseded by fresh supercomputer runs).
 
+## Iai execution refactor
+
+[Apple M3 baseline](execution-baseline-m3.md) · [Per-run measurements](execution-baseline-m3.csv)
+for all seven benchmarks and build costs at `84600b82` (2026-12-15).
+
 ## Baseline (`layout_tiled`)
 
 | Report | Date | Target / Focus |

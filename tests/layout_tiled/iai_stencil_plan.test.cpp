@@ -150,6 +150,27 @@ TEST_CASE("iai-stencil-plan.matched-ragged-partitions-preserve-values-and-exactl
   check(points);
   check(iai::neighborhood<0, 1>({{-2, 1}, {0, 0}, {0, 0}, {1, -3}}));
 }
+TEST_CASE("iai-stencil-plan.clipped-boxes-share-reads-and-have-disjoint-writes", "[iai-stencil-plan][execution]") {
+  constexpr std::size_t rows = 24, cols = 40;
+  std::array<int, rows * cols> src{}, dst{};
+  const std::mdspan<int, extents> input(src.data(), rows, cols), output(dst.data(), rows, cols);
+  const iai::detail::stencil_box<2> interior{{2, 3}, {23, 39}};
+  const auto plan = iai::detail::inspect_stencil_work_plan<false>(output, input, points, interior, 4);
+  // Fixed 7 by 11 output blocks. Diagonal taps expand the input envelope by (2 + 1, 3 + 1).
+  CHECK(plan.footprint_bytes == (7 * 11 + 10 * 15) * sizeof(int));
+  REQUIRE(plan.left);
+  REQUIRE(plan.work_count == 16);
+  const auto first = iai::detail::stencil_work_box<true>(plan, interior, 0);
+  const auto next  = iai::detail::stencil_work_box<true>(plan, interior, 1);
+  const auto last  = iai::detail::stencil_work_box<true>(plan, interior, 15);
+  CHECK(first.begin == interior.begin);
+  CHECK(first.end == (std::array<std::size_t, 2>{7, 11}));
+  CHECK(next.begin == (std::array<std::size_t, 2>{7, 3}));
+  CHECK(next.end == (std::array<std::size_t, 2>{14, 11}));
+  CHECK(last.begin == (std::array<std::size_t, 2>{21, 33}));
+  CHECK(last.end == interior.end);
+}
+
 TEST_CASE("iai-stencil-plan.empty-interior-has-no-work", "[iai-stencil-plan]") {
   std::array<int, 16> storage{};
   std::mdspan<int, extents> view(storage.data(), 4, 4);

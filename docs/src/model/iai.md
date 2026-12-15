@@ -1,7 +1,9 @@
 # Declarative execution (`iai`)
 
-`iai` turns the structural contracts of [`layout_tiled`](tiled-layouts.md) and standard `std::mdspan` layouts into derived, locality-aware execution plans.
-Instead of writing manual loop nests, cache blocks, tile loops, or OpenMP schedules, the caller declares *what* the operation computes and *how* its operands project onto logical axes; `iai` derives traversal, tile-local view binding, cache/register blocking, and parallel work distribution at compile time and call preparation time.
+A call describes the outputs to compute and the coordinates each input reads.
+Iai uses the operand mappings to decide how to visit those coordinates.
+The first question for parallel execution is **which outputs can different workers own independently?**
+Locality and vectorization guide the choice among legal traversals.
 
 ---
 
@@ -39,7 +41,7 @@ Operand bindings associate each `std::mdspan` dimension with an operation axis a
 - `iai::in<Axes...>(view)` — read-only input.
 - `iai::out<Axes...>(view)` — write-only output without initialization (for value-producing primitives: `md_map`, `md_copy`, and `stencil`).
 - `iai::out<Axes...>(view, identity)` — output initialized from `identity` before accumulation (for `md_reduce`).
-- `iai::inout<Axes...>(view)` — read-modify-write output initialized from its existing values.
+- `iai::inout<Axes...>(view)` — read-modify-write output initialized from its existing values for `md_map` and `md_reduce`.
 
 Bindings are purely declarative and **lazy**: constructing a binding allocates no memory, moves no data, and performs zero element accesses.
 
@@ -110,11 +112,54 @@ Every `iai` call executes synchronously and completes before returning, structur
 - **Disjoint outputs:** Current primitives target independent output coordinates—disjoint input and output storage (except exact element-for-element in-place aliasing in `md_map` with identical mappings and projections, and self-copy no-op in `md_copy`).
 - **No implicit packing:** Unlike BLAS routines that silently pack matrices into scratch buffers on each call, Iai executes directly on the supplied mappings. When an application wants to pack, unpack, retile, or transpose data between phases, it invokes [`iai::md_copy`](../api/md-map.md#iaimd_copy) explicitly on caller-owned storage.
 
-### Synchronous work distribution and architectural scope
+### Parallel ownership
 
-Under OpenMP, the execution resource is the calling thread or an OpenMP team.
-The execution plan partitions the output index space into disjoint work units (output blocks or grouped cache-block chunks) and assigns them to threads via static, weighted-static, or dynamic distribution.
-Because each worker exclusively owns its assigned output region for the entire operation, parallel execution requires zero inter-thread synchronization during updates.
+Start with the logical output domain. Every admitted output belongs to exactly one partition.
+Partitions cover the domain without gaps, and their writes must refer to distinct memory locations.
+Several partitions may read the same input. A worker can process multiple partitions.
 
-The current `iai` realization targets synchronous shared-memory CPU execution over single-level tiled layouts and `std::submdspan` slices (while `layout_tiled` itself runs on both CPUs and GPUs).
-Composable asynchronous execution (`std::execution`) and GPU offload—including software-managed shared-memory staging and warp/block mapping—are tracked in [Design and RFCs](../rfcs/README.md).
+For GEMM, suppose two workers split the columns of a four-column output.
+Both need all of `K`, even when the planner processes `K` in stages.
+
+```text
+                 J = 0,1        J = 2,3
+each row of C    worker A       worker B
+                   │              │
+K = [0,4)        initialize     initialize
+K = [4,7)        continue       continue
+                   │              │
+                 C[i,0:2]       C[i,2:4]
+```
+
+Both workers read the same row of `A`. Each reads its own columns of `B`.
+The owner carries its partial results through the final short stage.
+Splitting `K` between workers for the same output would require a separate rule for combining partial results.
+An arbitrary reduction updater need not provide one.
+
+A stencil changes the read domain. For a one-dimensional radius-one neighborhood on ten elements,
+the first and last outputs remain untouched. Two partitions can share input elements 4 and 5.
+
+```text
+index          0 1 2 3 4 5 6 7 8 9
+A reads        x x x x x x
+B reads                x x x x x x
+output owners  · A A A A B B B B ·
+```
+
+Here, writing into the input would allow one worker to overwrite a neighbor another still needs.
+The [stencil contract](../api/stencil.md) requires disjoint storage even for serial execution.
+
+### What the caller guarantees
+
+Keep storage and captures alive until the call returns. Ensure that distinct output coordinates can be
+written concurrently through the mapping and accessor. A proxy that updates a shared word can violate
+this requirement even when the logical indices differ.
+
+Use pure value-returning map and stencil functions. A reduction updater may modify its supplied accumulator.
+Allow concurrent invocations, avoid shared mutable captures and never depend on visit order.
+For example, capturing a read-only coefficient array is safe if its values remain stable.
+Incrementing a shared counter in the callable can race. An `out` binding describes the destination's role.
+It cannot prove that a captured pointer or a custom accessor respects the aliasing contract.
+
+The [execution architecture](architecture.md) describes how storage order, locality and backend
+assignment fit together, including the levels that can disappear for simple operations.
